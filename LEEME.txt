@@ -1,0 +1,79 @@
+MIS FINANZAS - PUBLICAR, INSTALAR Y SINCRONIZAR
+
+A) PUBLICAR LA APP
+1. Entra a https://app.netlify.com/drop (cuenta gratis).
+2. Arrastra esta carpeta (mis-finanzas). Netlify te da un enlace https.
+3. Para actualizar: en tu sitio de Netlify > Deploys, arrastra la carpeta nueva.
+
+B) INSTALAR EN EL CELULAR
+- Android (Chrome): menu > "Instalar app".
+- iPhone (Safari): Compartir > "Agregar a pantalla de inicio".
+
+C) CREAR LA NUBE GRATIS (FIREBASE) PARA SINCRONIZAR
+1. https://console.firebase.google.com > Crear proyecto (ej. mis-finanzas). Analytics es opcional.
+2. Authentication > Comenzar > Metodo de acceso > Correo electronico/contrasena > Habilitar > Guardar.
+3. Firestore Database > Crear base de datos > modo produccion > ubicacion cercana.
+4. Firestore > Reglas > reemplaza todo por esto y Publica:
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function isMemberOf(hid) { return signed() && exists(/databases/$(database)/documents/homes/$(hid)/m/$(request.auth.uid)); }
+    function isAdminOf(hid) { return signed() && get(/databases/$(database)/documents/homes/$(hid)/m/$(request.auth.uid)).data.role == 'admin'; }
+
+    match /users/{uid} {
+      allow read, write: if signed() && request.auth.uid == uid;
+    }
+    match /users/{uid}/{rest=**} {
+      allow read, write: if signed() && request.auth.uid == uid;
+    }
+
+    match /invites/{code} {
+      allow get: if signed();
+      allow create: if isAdminOf(request.resource.data.hid);
+      allow delete: if isAdminOf(resource.data.hid);
+    }
+
+    match /public/{doc} {
+      allow read: if signed();
+      allow create: if isAdminOf(request.resource.data.hid);
+      allow update: if isAdminOf(resource.data.hid) && isAdminOf(request.resource.data.hid);
+      allow delete: if isAdminOf(resource.data.hid);
+    }
+
+    match /homes/{hid} {
+      allow create: if signed() && request.resource.data.owner == request.auth.uid && request.resource.data.boot == true;
+      allow read: if isMemberOf(hid);
+      allow update, delete: if isAdminOf(hid);
+
+      match /m/{uid} {
+        allow read: if isMemberOf(hid);
+        allow create: if signed() && request.auth.uid == uid && (
+          (get(/databases/$(database)/documents/homes/$(hid)).data.owner == uid
+            && get(/databases/$(database)/documents/homes/$(hid)).data.boot == true
+            && request.resource.data.role == 'admin')
+          ||
+          (get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.hid == hid
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.exp > request.time
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.role == request.resource.data.role)
+        );
+        allow update: if (request.auth.uid == uid && request.resource.data.role == resource.data.role) || isAdminOf(hid)
+          || (request.auth.uid == uid && request.resource.data.role == 'admin'
+              && get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.role == 'admin'
+              && get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.hid == hid
+              && get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.exp > request.time);
+        allow delete: if request.auth.uid == uid || isAdminOf(hid);
+      }
+      match /s/{doc} {
+        allow read, write: if isMemberOf(hid);
+      }
+    }
+  }
+}
+
+5. Configuracion del proyecto (engranaje) > General > Tus apps > icono Web </> > registra "Mis Finanzas".
+   Copia el bloque firebaseConfig y pegalo en la app (Bienvenida > Conectar Firebase) o enviaselo a Claude.
+
+Tus datos se guardan cifrados con tu contrasena: en Firebase solo queda informacion ilegible.
+Guarda el codigo de recuperacion que te da la app al crear la cuenta.
