@@ -1934,7 +1934,7 @@ function inviteSheet(codeShown){const act=(D.home.invs||[]).filter(x=>Date.parse
 {const f0=VIEWS.familia,m0=f0.mount;VIEWS.familia=()=>homeCard()+f0();VIEWS.familia.mount=()=>{m0&&m0();homeMount()}}
 
 /* ================= PERSONALIZAR ================= */
-const APP_VER='4.6.12101957',APP_VNAME='2.6';
+const APP_VER='4.6.12111009',APP_VNAME='2.7';
 const UI_DEF={accent:'',zoom:100,dense:false,sharp:false,hide:[],tabs:['movimientos','presupuesto'],wh:[]};
 const uiS=()=>Object.assign({},UI_DEF,(typeof D!=='undefined'&&D&&D.settings.ui)||{});
 const HIDEABLE=[['analisis','Análisis'],['proyectos','Proyectos'],['negocio','Negocio'],['metas','Metas'],['deudas','Deudas'],['fijos','Pagos fijos'],['patrimonio','Patrimonio'],['familia','Familia'],['retos','Retos'],['pqrsf','PQRSF']];
@@ -2356,6 +2356,119 @@ function receiptOCR(done){const inp=document.createElement('input');inp.type='fi
    done(`Compra${big?' $'+big.toLocaleString('es-CO'):''} en ${shop}`.trim());toast(big?'Listo, revisa el valor':'No encontré el total; escríbelo tú')}
   catch(e){toast('No pude leer el recibo. Revisa tu internet o escribe el valor a mano.')}};inp.click()}
 {const _al=afterLogin;afterLogin=function(){_al.apply(this,arguments);try{const t=localStorage.getItem('fz_share');if(t){const tryOpen=n=>{if(($('#sheet').classList.contains('on'))&&n<20)return setTimeout(()=>tryOpen(n+1),1500);localStorage.removeItem('fz_share');captureSheet(t)};setTimeout(()=>tryOpen(0),1200)}}catch(e){}}}
+
+/* ================= 2.7: plan Familiar, límites del plan gratis y funciones Pro ================= */
+const PL_LIM={goals:3,accs:5,cats:5,retos:2,months:12};
+const HOME_LIM={free:3,pro:6,familia:8};
+const PL_PRICE_F='US$24,99 al mes';
+PL.home={};PL.homeT=0;PL.fam=null;
+const plValid=d=>!!(d&&(d.plan==='pro'||d.plan==='familia')&&d.until&&d.until>=today());
+function plUpsell(name){toast(name+' es del plan Pro',{label:'Ver planes',fn:()=>{closeSheet();go('plan')}})}
+function plLimitSheet(what,n){openSheet('Llegaste al límite',`<p class="sub" style="margin:0 0 12px">Con el plan gratis puedes tener <b>${n} ${esc(what)}</b>. Con el plan Pro no hay límite.</p><button class="pb" id="plgo" type="button" style="width:100%;justify-content:center">${I('star')} Ver los planes</button>`,()=>{$('#plgo').onclick=()=>{closeSheet();go('plan')}})}
+
+/* plan del hogar: si alguien del hogar tiene el plan Familiar, todos son Pro */
+{const _pi=planInfo;planInfo=function(){const i=_pi.apply(this,arguments);
+  if(i.k==='pro'&&PL.doc&&PL.doc.plan==='familia'&&plValid(PL.doc))i.label='Plan Familiar';
+  if(i.k!=='pro'&&PL.fam&&PL.fam.until>=today())return{k:'pro',label:'Plan Familiar',fam:true,days:daysBetween(today(),PL.fam.until),until:PL.fam.until,from:PL.fam.name};
+  return i}}
+function homeLimit(){const own=PL.doc&&plValid(PL.doc)?PL.doc.plan:'';const docs=Object.values(PL.home);
+ if(own==='familia'||docs.some(d=>d.plan==='familia'&&plValid(d)))return HOME_LIM.familia;
+ if(planInfo().k!=='free'||docs.some(plValid))return HOME_LIM.pro;return HOME_LIM.free}
+async function plHomeCheck(force){if(typeof hOn!=='function'||!hOn()||H.st!=='ok'||!navigator.onLine)return;
+ if(!force&&Date.now()-PL.homeT<6e5&&!PL.justJoined)return;PL.homeT=Date.now();
+ const others=H.members.filter(m=>m.uid!==P.id).slice(0,10);let ok=true;const got={};
+ for(const m of others){try{const d=await fsGet(P.id,'plans/'+m.uid);if(d)got[m.uid]=d}catch(e){ok=false}}
+ if(!ok){PL.justJoined=false;return}
+ PL.home=got;const f=others.find(m=>got[m.uid]&&got[m.uid].plan==='familia'&&plValid(got[m.uid]));
+ PL.fam=f?{until:got[f.uid].until,name:f.name}:null;LS.set(plKey()+'_fam',PL.fam);
+ const lim=homeLimit();
+ if(PL.justJoined){PL.justJoined=false;const byTs=[...H.members].sort((a,b)=>(a.ts||0)-(b.ts||0));const pos=byTs.findIndex(m=>m.uid===P.id);
+  if(H.members.length>lim&&pos>=lim){try{await homeLeave()}catch(e){}openSheet('Este hogar está lleno',`<p class="sub" style="margin:0 0 12px">El hogar ya tiene ${lim} personas, que es el máximo de su plan. Para entrar, alguien del hogar puede pasarse al <b>plan Familiar</b> (hasta ${HOME_LIM.familia} personas).</p><button class="pb" id="plgo" type="button" style="width:100%;justify-content:center">${I('star')} Ver los planes</button>`,()=>{$('#plgo').onclick=()=>{closeSheet();go('plan')}});render();return}}
+ if(UI.view==='plan'||UI.view==='familia')render()}
+FBERR.HOME_FULL='Tu hogar ya está lleno para su plan. Pásate al plan Familiar para tener hasta 8 personas.';
+{const _hs=homeSync;homeSync=async function(){const r=await _hs.apply(this,arguments);plHomeCheck();return r};
+ const _hj=homeJoin;homeJoin=async function(){const r=await _hj.apply(this,arguments);PL.justJoined=true;return r};
+ const full=()=>H.st==='ok'&&H.members.length>=homeLimit();
+ const _im=homeInviteMake;homeInviteMake=async function(){if(full())throw new Error('HOME_FULL');return _im.apply(this,arguments)};
+ const _au=homeAuto;homeAuto=async function(on){if(on&&full())throw new Error('HOME_FULL');return _au.apply(this,arguments)};
+ const _lc=plLoadCache;plLoadCache=function(){_lc.apply(this,arguments);PL.fam=LS.get(plKey()+'_fam')||null;PL.home={};PL.homeT=0}}
+
+/* límites del plan gratis */
+{const DEFC=new Set(defaultCats().map(c=>c.id));
+ const _gf=goalForm;goalForm=function(g){if(!g&&!plPro()&&D.goals.length>=PL_LIM.goals)return plLimitSheet('metas de ahorro',PL_LIM.goals);return _gf.apply(this,arguments)};
+ const _af=accForm;accForm=function(a){if(!a&&!plPro()&&D.accounts.length>=PL_LIM.accs)return plLimitSheet('cuentas o tarjetas',PL_LIM.accs);return _af.apply(this,arguments)};
+ const _cf=catForm;catForm=function(c){if(!c&&!plPro()&&D.categories.filter(x=>!DEFC.has(x.id)).length>=PL_LIM.cats)return plLimitSheet('categorías propias',PL_LIM.cats);return _cf.apply(this,arguments)};
+ const _rm=VIEWS.retos.mount;VIEWS.retos.mount=()=>{_rm&&_rm();const b=$('#nch');if(b&&!plPro()&&D.challenges.length>=PL_LIM.retos)b.onclick=()=>plLimitSheet('retos activos',PL_LIM.retos)};
+ const cut=()=>addMonths(thisYM(),-(PL_LIM.months-1));
+ const _mv=VIEWS.movimientos,_mvm0=VIEWS.movimientos.mount,_mvm=()=>{_mvm0&&_mvm0();$$('[data-go="plan"]').forEach(b=>b.onclick=()=>go('plan'))};VIEWS.movimientos=()=>{if(plPro())return _mv();const full=D.tx,c=cut()+'-01';const old=full.filter(t=>t.date<c).length;D.tx=full.filter(t=>t.date>=c);try{return(old?`<div class="banner">${I('lock')}<div class="t"><b>Ves los últimos ${PL_LIM.months} meses</b><br>Tienes ${old} movimientos más antiguos guardados. Con el plan Pro los ves todos. <button class="link" data-go="plan" type="button">Ver planes</button></div></div>`:'')+_mv()}finally{D.tx=full}};VIEWS.movimientos.mount=_mvm;
+ const _r=render;render=function(){if(D&&UI&&UI.month&&!plPro()&&UI.month<cut()){UI.month=cut();toast(`Con el plan gratis ves los últimos ${PL_LIM.months} meses`)}return _r.apply(this,arguments)}}
+
+/* funciones que pasan al Pro */
+{const _cs=captureSheet,_oc=receiptOCR;
+ captureSheet=function(){if(!plPro()){localStorage.removeItem('fz_share');return plSheet('Registrar desde el mensaje del banco')}return _cs.apply(this,arguments)};
+ receiptOCR=function(){if(!plPro())return plSheet('Leer recibos con la cámara');return _oc.apply(this,arguments)};
+ const _an=VIEWS.analisis,_anm=VIEWS.analisis.mount;VIEWS.analisis=()=>plPro()?_an():plLocked('Análisis e informes');VIEWS.analisis.mount=()=>{if(plPro())_anm&&_anm();else $$('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go))};
+ document.addEventListener('click',e=>{if(!D||plPro()||!e.target.closest)return;const s=e.target.closest('#sheet');if(!s)return;
+  const c=e.target.closest('#cur');if(c&&c.textContent.trim()==='COP'){e.stopImmediatePropagation();e.preventDefault();return plUpsell('Registrar en dólares')}
+  const p=e.target.closest('#ph');if(p&&p.type==='file'){e.stopImmediatePropagation();e.preventDefault();return plUpsell('Adjuntar la foto del recibo')}},true);
+ const _pt=VIEWS.patrimonio,_ptm=VIEWS.patrimonio.mount;VIEWS.patrimonio=()=>{const h=_pt();if(plPro())return h;return h.replace('<div class="fig" style="min-height:150px"><svg id="ch3"></svg></div>',`<div style="display:none"><svg id="ch3"></svg></div><p class="lbl" style="margin:0 0 10px">${I('lock')} La gráfica de cómo crece tu patrimonio mes a mes es del plan Pro.</p><button class="btn sm" data-go="plan" type="button">${I('star')} Ver planes</button>`)};VIEWS.patrimonio.mount=()=>{_ptm&&_ptm();$$('[data-go="plan"]').forEach(b=>b.onclick=()=>go('plan'))}}
+
+/* proyección del mes en Inicio */
+{const _in=VIEWS.inicio,_inm=VIEWS.inicio.mount;
+ VIEWS.inicio=()=>{const h=_in();if(UI.scope==='negocio'||UI.month!==thisYM())return h;
+  const card=plPro()?(()=>{const pj=projection(thisYM()),t=totals(thisYM()),left=daysInMonth(thisYM())-new Date().getDate();return`<div class="card" id="pjc" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-family:var(--fn);font-weight:500;font-size:16px">${I('trend')} Proyección del mes</b><span class="lbl">${left} día${left===1?'':'s'} para cerrar</span></div><p style="margin:10px 0 4px;font-size:15px">Si sigues a este ritmo, terminas el mes con ${M(pj,pj<0?'neg':'pos')}</p><p class="lbl" style="margin:0">${pj<0?'Vas a gastar más de lo que te entra. Revisa los gastos variables.':pj<t.net?'Cuenta los pagos fijos que te faltan y tu gasto promedio por día.':'Vas bien. Cuenta lo que falta de pagos fijos e ingresos.'}</p></div>`})()
+   :`<div class="card" id="pjc" style="margin-bottom:14px;display:flex;align-items:center;gap:12px"><div class="biog">${I('trend')}</div><div style="flex:1"><b>¿Con cuánto terminas el mes?</b><div class="lbl">La proyección del mes es del plan Pro.</div></div><button class="btn sm" data-go="plan" type="button">Ver</button></div>`;
+  const k=h.indexOf('<div class="sec"');return k>0?h.slice(0,k)+card+h.slice(k):h+card};
+ VIEWS.inicio.mount=()=>{_inm&&_inm();$$('#pjc [data-go]').forEach(b=>b.onclick=()=>go('plan'))}}
+
+/* plan para salir de deudas */
+function debtSim(extra,order){const ds=D.debts.filter(d=>d.balance>0).map(d=>({id:d.id,name:d.name,b:+d.balance,r:Math.pow(1+(+d.rate||0)/100,1/12)-1,p:+d.payment||0,end:null}));
+ const ord=order==='snow'?[...ds].sort((a,b)=>a.b-b.b):[...ds].sort((a,b)=>b.r-a.r);let m=0,int=0;
+ while(ds.some(d=>d.b>0.5)&&m<600){m++;let pool=extra;for(const d of ds){if(d.b<=0.5){pool+=d.p;continue}const i=d.b*d.r;int+=i;d.b+=i;const pay=Math.min(d.p,d.b);d.b-=pay;pool+=d.p-pay;if(d.b<=0.5&&!d.end)d.end=m}
+  for(const d of ord){if(pool<=0)break;if(d.b<=0.5)continue;const pay=Math.min(pool,d.b);d.b-=pay;pool-=pay;if(d.b<=0.5&&!d.end)d.end=m}}
+ return{months:ds.some(d=>d.b>0.5)?Infinity:m,int,ord:ord.map(d=>({name:d.name,end:d.end}))}}
+{const _dv=VIEWS.deudas,_dm=VIEWS.deudas.mount;
+ VIEWS.deudas=()=>{const h=_dv();if(!D.debts.some(d=>d.balance>0))return h;
+  if(!plPro())return h+`<div class="card" style="margin-top:14px;display:flex;align-items:center;gap:12px"><div class="biog">${I('card')}</div><div style="flex:1"><b>Plan para salir de deudas</b><div class="lbl">Te dice qué pagar primero y en qué mes quedas libre. Es del plan Pro.</div></div><button class="btn sm" data-go="plan" type="button">Ver</button></div>`;
+  const s=UI.sub.dp||(UI.sub.dp={x:0,o:'aval'});const base=debtSim(0,s.o),r=debtSim(s.x,s.o);const when=n=>{if(!isFinite(n))return'nunca, con estas cuotas';const d=new Date();d.setMonth(d.getMonth()+n);return d.toLocaleDateString('es-CO',{month:'long',year:'numeric'})};
+  return h+`<div class="sec">Plan para salir de deudas</div><div class="card"><div class="pick">${[['aval','Avalancha: primero la de más interés'],['snow','Bola de nieve: primero la más pequeña']].map(([k,l])=>`<button type="button" class="chip ${s.o===k?'on':''}" data-dpo="${k}">${l}</button>`).join('')}</div>
+  ${moneyField('dpx','¿Cuánto más puedes abonar cada mes, además de las cuotas?',s.x)}
+  <p style="margin:6px 0 4px;font-size:15px">Quedas libre de deudas en <b>${when(r.months)}</b>${isFinite(r.months)?` (${r.months} meses)`:''}.</p>
+  <p class="lbl" style="margin:0 0 10px">Intereses que pagarías: <span class="num m">${money(r.int)}</span>${s.x>0&&isFinite(base.months)?` · sin el abono extra serían ${money(base.int)} y terminarías en ${when(base.months)}`:''}</p>
+  ${r.ord.map((d,i)=>`<div class="row"><div class="obn" style="margin:0">${i+1}</div><div class="t"><b>${esc(d.name)}</b><span>${d.end?'Pagada en '+when(d.end):'Sigue pendiente'}</span></div></div>`).join('')}
+  <p class="lbl" style="margin:10px 0 0">Cuando terminas una deuda, su cuota pasa a la siguiente. Es un cálculo aproximado con la tasa y la cuota que registraste.</p></div>`};
+ VIEWS.deudas.mount=()=>{_dm&&_dm();$$('[data-go="plan"]').forEach(b=>b.onclick=()=>go('plan'));$$('[data-dpo]').forEach(b=>b.onclick=()=>{UI.sub.dp.o=b.dataset.dpo;render()});const x=$('#dpx');if(x){bindMoney(x.parentNode);x.onchange=()=>{UI.sub.dp.x=parseAmt(x.value);setTimeout(render,0)}}}}
+
+/* pantalla Mi plan: Gratis / Pro / Familiar */
+const PL_ROWS3=[['Cuentas, movimientos y presupuesto personal','✓','✓','✓'],['Sincronizar tus dispositivos','✓','✓','✓'],['Cuentas y tarjetas','Hasta '+PL_LIM.accs,'Sin límite','Sin límite'],['Metas de ahorro','Hasta '+PL_LIM.goals,'Sin límite','Sin límite'],['Categorías propias','Hasta '+PL_LIM.cats,'Sin límite','Sin límite'],['Retos activos','Hasta '+PL_LIM.retos,'Sin límite','Sin límite'],['Historial de movimientos',PL_LIM.months+' meses','Todo','Todo'],['Personas en el hogar','Hasta '+HOME_LIM.free,'Hasta '+HOME_LIM.pro,'Hasta '+HOME_LIM.familia],['Pro para todos en el hogar','—','—','✓'],
+ ['Pegar el mensaje del banco y leer recibos','—','✓','✓'],['Análisis e informes personales','—','✓','✓'],['Proyección del mes','—','✓','✓'],['Plan para salir de deudas','—','✓','✓'],['Movimientos en dólares','—','✓','✓'],['Foto del recibo en cada movimiento','—','✓','✓'],['Evolución del patrimonio','—','✓','✓'],
+ ['Ventas, clientes, cobros y egresos del negocio','✓','✓','✓'],['Productos en el catálogo','Hasta '+PL_FREE.prods,'Sin límite','Sin límite'],['Estadísticas del negocio','—','✓','✓'],['Cotizador y cuentas de cobro en PDF','—','✓','✓'],['Recordatorios de cobro por WhatsApp','—','✓','✓'],['Comisiones y rentabilidad por proyecto','—','✓','✓'],['Proveedores, fiados y préstamos','—','✓','✓'],['Exportar a Excel y PDF','—','✓','✓'],['Varios negocios','—','✓','✓'],['Diseños premium de tarjetas','—','✓','✓']];
+{const _pv=VIEWS.plan,_pm=VIEWS.plan.mount;
+ VIEWS.plan=()=>{let h=_pv();const c=PL.cfg||{};const i=planInfo();
+  const tbl=`<div class="card" style="max-width:640px;padding:6px 12px"><div style="display:grid;grid-template-columns:1fr 62px 62px 66px;gap:4px;font-size:12px;color:var(--mute);padding:8px 0"><span></span><b style="text-align:center">Gratis</b><b style="text-align:center">Pro</b><b style="text-align:center">Familiar</b></div>${PL_ROWS3.map(r=>`<div style="display:grid;grid-template-columns:1fr 62px 62px 66px;gap:4px;font-size:13px;padding:9px 0;border-top:1px solid var(--line);align-items:center"><span>${r[0]}</span><span style="text-align:center">${r[1]}</span><span style="text-align:center;font-weight:600">${r[2]}</span><span style="text-align:center;font-weight:600">${r[3]}</span></div>`).join('')}</div>`;
+  h=h.replace(/<div class="card" style="max-width:640px;padding:6px 14px">[\s\S]*?<\/div><\/div>(?=\s*<div class="sec">Cómo activar)/,tbl);
+  h=h.replace('<div class="sec">Cómo activar el plan Pro</div>',`<div class="sec">Precios</div><div class="grid g2" style="max-width:640px"><div class="card"><div class="lbl">Plan Pro · 1 persona</div><b style="font-family:var(--fn);font-size:22px;font-weight:500">${esc(c.price||PL_PRICE)}</b></div><div class="card"><div class="lbl">Plan Familiar · hasta ${HOME_LIM.familia} personas</div><b style="font-family:var(--fn);font-size:22px;font-weight:500">${esc(c.pricef||PL_PRICE_F)}</b><div class="lbl">Una persona paga y todo su hogar queda con Pro.</div></div></div><div class="sec">Cómo activar tu plan</div>`);
+  h=h.replace(`<p style="margin:0 0 6px"><b>${esc(c.price||PL_PRICE)}</b></p>`,'');
+  if(i.fam)h=h.replace('<p class="lbl" style="margin:8px 0 0">',`<p class="lbl" style="margin:8px 0 0">Lo paga ${esc(i.from||'alguien de tu hogar')}. `);
+  if(typeof hOn==='function'&&hOn()&&H.st==='ok')h=h.replace('<div class="sec">Precios</div>',`<div class="card" style="max-width:640px;margin-top:12px"><div class="lbl">Tu hogar: <b>${H.members.length} de ${homeLimit()}</b> personas con su plan actual.</div></div><div class="sec">Precios</div>`);
+  return h};
+ VIEWS.plan.mount=()=>{_pm&&_pm();const wa=$('a[href^="https://wa.me/"]');if(wa)wa.href=wa.href.replace(encodeURIComponent('activar el plan Pro'),encodeURIComponent('activar el plan Pro o Familiar'))}}
+plLocked=function(name){return`<div class="card" style="text-align:center;padding:26px 18px"><div class="biog" style="margin:0 auto 10px">${I('lock')}</div><b style="font-family:var(--fn);font-size:18px;font-weight:500;display:block">${esc(name)} es del plan Pro</b><p class="lbl" style="margin:8px 0 14px">Con el plan Pro o el Familiar lo tienes todo, sin límites.</p><button class="pb" type="button" data-go="plan">${I('star')} Ver los planes</button></div>`}
+
+/* oferta al iniciar sesión, con los dos planes */
+const PL_OFFER=['Pegar el mensaje del banco y leer recibos','Análisis, informes y proyección del mes','Plan para salir de deudas','Dólares y foto del recibo en cada movimiento','Cuentas, metas e historial sin límite','Todo el negocio: estadísticas, cotizador, PDF y WhatsApp'];
+plOffer=function(n){n=n||0;const i=planInfo();if(i.k==='pro')return;if(($('#sheet')&&$('#sheet').classList.contains('on')||$('#ob2')||localStorage.getItem('fz_share'))&&n<12)return setTimeout(()=>plOffer(n+1),1500);const c=PL.cfg||{};
+ openSheet('Cámbiate al plan Pro',`<p class="sub" style="margin:0 0 10px">${i.k==='trial'?`Te quedan <b>${i.days}</b> días de prueba.`:'Tu prueba gratis terminó.'} Con Pro tienes todo, sin límites.</p><div class="grid g2" style="margin:0 0 12px"><div class="card" style="padding:12px"><div class="lbl">Pro</div><b style="font-family:var(--fn);font-size:20px;font-weight:500">${esc(c.price||PL_PRICE)}</b></div><div class="card" style="padding:12px"><div class="lbl">Familiar · ${HOME_LIM.familia} personas</div><b style="font-family:var(--fn);font-size:20px;font-weight:500">${esc(c.pricef||PL_PRICE_F)}</b></div></div><ul class="lbl" style="margin:0 0 14px;padding-left:18px;line-height:1.7">${PL_OFFER.map(x=>`<li>${x}</li>`).join('')}</ul><button class="pb" id="pof1" type="button" style="width:100%;justify-content:center">${I('star')} Ver los planes</button><button class="btn" id="pof2" type="button" style="width:100%;justify-content:center;margin-top:8px">Ahora no</button>`,()=>{$('#pof1').onclick=()=>{closeSheet();go('plan')};$('#pof2').onclick=closeSheet})}
+
+/* administración: tipo de plan y precio Familiar; el nombre va aparte (solo lo ves tú) */
+{const _pa=plAdmin;plAdmin=function(){_pa.apply(this,arguments);const s=$('#sheet');if(!s||!$('#pa3',s))return;
+ $('#pa3',s).closest('.f').insertAdjacentHTML('beforebegin',`<div class="f"><label for="pa0">Plan</label><select id="pa0"><option value="pro">Pro (1 persona)</option><option value="familia">Familiar (todo su hogar, hasta ${HOME_LIM.familia})</option></select></div>`);
+ $('#pc2',s).closest('.f').insertAdjacentHTML('beforebegin',`<div class="f"><label for="pc5">Precio del plan Familiar (texto)</label><input id="pc5" value="${esc((PL.cfg||{}).pricef||'')}" placeholder="Ej: US$24,99 al mes"></div>`);
+ const out=t=>{$('#pa7').textContent=t};const id=()=>val('pa1').replace(/\s/g,'');const addM=(from,m)=>{const d=pd(from);d.setMonth(d.getMonth()+m);return dstr(d)};
+ $('#pa4').onclick=async()=>{if(id().length<10)return out('Pega el ID completo del cliente.');try{const cur=await fsGet(P.id,'plans/'+id());const base=cur&&cur.until&&cur.until>today()?cur.until:today();const until=addM(base,+val('pa3'));const plan=val('pa0');await fsSet(P.id,'plans/'+id(),{plan,until,upd:today()});if(val('pa2'))try{await fsSet(P.id,'plnotes/'+id(),{name:val('pa2')})}catch(e){}out(`Listo: ${plan==='familia'?'Familiar':'Pro'} hasta ${until}. El cliente lo ve al abrir la app o tocar "Ya pagué, revisar".`)}catch(e){out('No se pudo: '+(e.message==='PERMISSION'?'tu cuenta no es administradora en Firebase, o faltan las reglas nuevas.':fbMsg(e)))}};
+ $('#pa5').onclick=async()=>{try{const cur=await fsGet(P.id,'plans/'+id());let nm='';try{nm=((await fsGet(P.id,'plnotes/'+id()))||{}).name||''}catch(e){}nm=nm||(cur&&cur.name)||'Sin nombre';out(cur?`${nm}: ${plValid(cur)?(cur.plan==='familia'?'Familiar':'Pro')+' hasta '+cur.until:'sin plan activo'}`:'Ese ID no tiene plan.')}catch(e){out('No se pudo consultar.')}};
+ $('#pa6').onclick=async()=>{try{await fsSet(P.id,'plans/'+id(),{plan:'free',until:'2000-01-01',upd:today()});out('Plan quitado.')}catch(e){out('No se pudo.')}};
+ $('#pc4').onclick=async()=>{const cfg={price:val('pc1'),pricef:val('pc5'),pay:val('pc2'),wa:val('pc3')};try{await fsSet(P.id,'plans/_cfg',cfg);PL.cfg=cfg;out('Datos guardados.')}catch(e){out('No se pudo guardar.')}}}}
 
 }
 </script>

@@ -18,8 +18,11 @@ service cloud.firestore {
         && request.resource.data.t0 > request.time - duration.value(1, 'd') && request.resource.data.t0 < request.time + duration.value(1, 'd');
     }
     match /plans/{id} {
-      allow read: if signed() && (id == request.auth.uid || id == '_cfg' || isPlanAdmin());
+      allow read: if signed();
       allow write: if isPlanAdmin();
+    }
+    match /plnotes/{id} {
+      allow read, write: if isPlanAdmin();
     }
     match /users/{uid} {
       allow read, write: if signed() && request.auth.uid == uid;
