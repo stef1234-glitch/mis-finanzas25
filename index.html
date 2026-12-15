@@ -1932,7 +1932,7 @@ function inviteSheet(codeShown){const act=(D.home.invs||[]).filter(x=>Date.parse
 {const f0=VIEWS.familia,m0=f0.mount;VIEWS.familia=()=>homeCard()+f0();VIEWS.familia.mount=()=>{m0&&m0();homeMount()}}
 
 /* ================= PERSONALIZAR ================= */
-const APP_VER='3.2.12150215',APP_VNAME='3.2';
+const APP_VER='3.2.12150416',APP_VNAME='3.1';
 const UI_DEF={accent:'',zoom:100,dense:false,sharp:false,hide:[],tabs:['movimientos','presupuesto'],wh:[]};
 const uiS=()=>Object.assign({},UI_DEF,(typeof D!=='undefined'&&D&&D.settings.ui)||{});
 const HIDEABLE=[['analisis','Análisis'],['proyectos','Proyectos'],['negocio','Negocio'],['metas','Metas'],['deudas','Deudas'],['fijos','Pagos fijos'],['patrimonio','Patrimonio'],['familia','Familia'],['retos','Retos'],['pqrsf','PQRSF']];
@@ -3372,27 +3372,384 @@ function plMsg(){const i=planInfo();
   if(!famIdOk(id)){$('#pa7').textContent='Ese ID no parece completo. Pídele al cliente que lo copie otra vez desde Mi plan (botón "Copiar mi ID").';return}
   await o();const out=$('#pa7');
   if(out&&/^Listo/.test(out.textContent)&&val('pa0')==='familia')out.textContent+=' Para su familia: cada persona abre Mi plan y toca "Enviar mi ID"; el titular abre Mi plan, toca "Agregar persona" y pega ese ID.'}}}
+
+/* ================= 3.1: entrar con Google =================
+   Usa la ventana de Google que ya trae Firebase (mis-finanzas-7bc3e.firebaseapp.com), así que solo
+   hay que activar Google en Firebase y autorizar el dominio: nada en Google Cloud.
+   El kit de Firebase (solo la parte de Google) se carga de gstatic.com cuando se muestra el botón.
+   Después de Google, la sesión pasa al sistema de siempre de la app (tokens REST).
+   Cifrado: la primera vez se pide una "clave de Mis Finanzas" que Google no conoce.
+   Se guarda nombre, correo y foto de Google en el perfil (users/{uid}: name, email, photo, prov). */
+const G_SDK='https://www.gstatic.com/firebasejs/10.14.1/';
+let gSdkP=null;
+function gSdk(){if(window.__fzGoogleSdk)return Promise.resolve(window.__fzGoogleSdk);
+ if(!gSdkP)gSdkP=Promise.all([import(G_SDK+'firebase-app.js'),import(G_SDK+'firebase-auth.js')]).then(([A,U])=>{const c=cloudCfg();
+  const app=A.initializeApp({apiKey:c.apiKey,authDomain:c.authDomain||(c.projectId+'.firebaseapp.com'),projectId:c.projectId},'fz-google');
+  return{U,auth:U.initializeAuth(app,{persistence:U.inMemoryPersistence,popupRedirectResolver:U.browserPopupRedirectResolver})}}).catch(e=>{gSdkP=null;throw e});
+ return gSdkP}
+/* se carga antes de tocar el botón, para que el celular no bloquee la ventana de Google */
+const gPreload=()=>{if(navigator.onLine&&cloudOn())gSdk().catch(()=>{})};
+const gBase=()=>location.origin+location.pathname.replace(/index\.html$/,'');
+const gE=c=>{const e=new Error(c);e.code=c;return e};
+try{LS.del('fz_gpend')}catch(e){}
+const G_LOGO='<svg class="gsi-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.180 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+const gBtn=(id,txt='Continuar con Google')=>`<button class="gsi-btn" id="${id}" type="button">${G_LOGO}<span>${txt}</span></button>`;
+{const st=document.createElement('style');st.id='gsi-3-1';st.textContent=`
+.gsi-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:12px;min-height:46px;padding:0 16px;border-radius:999px;background:#fff;color:#1f1f1f;border:1px solid #747775;font:500 15px/1 Roboto,Arial,system-ui,sans-serif;letter-spacing:.25px;cursor:pointer;transition:background .15s,box-shadow .15s}
+.gsi-btn:hover{background:#f8f9fa;box-shadow:0 1px 2px rgba(60,64,67,.3)}.gsi-btn:active{background:#eef0f1}
+.gsi-btn:disabled{opacity:.6;cursor:default}.gsi-btn .gsi-logo{width:20px;height:20px;flex:none}
+.gsi-wrap{margin:4px 0 2px}.gsi-wrap .or{margin:14px 0 12px}
+.gsi-who{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;margin:0 0 14px;text-align:left}
+.gsi-who img,.gsi-who .av{width:42px;height:42px;border-radius:50%;flex:none;object-fit:cover}
+.gsi-who b{display:block;font-weight:600}.gsi-who span{color:var(--mute);font-size:13px;word-break:break-all}
+.gsi-spin{width:34px;height:34px;border-radius:50%;border:3px solid var(--line);border-top-color:#4285F4;animation:gsispin .8s linear infinite;margin:10px auto 16px}
+.gsi-ok{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:14px;background:var(--card2);margin:0 0 12px;font-size:14px}
+@keyframes gsispin{to{transform:rotate(360deg)}}`;document.head.appendChild(st)}
+
+const GERR={cancel:'Cancelaste el ingreso con Google. No se cambió nada.',
+ 'auth/popup-blocked':'El celular bloqueó la ventana de Google. Toca el botón otra vez; si sigue pasando, permite ventanas emergentes para este sitio.',
+ 'auth/network-request-failed':'Sin conexión a internet.',OFFLINE:'Necesitas internet para entrar con Google.',
+ 'auth/unauthorized-domain':'En Firebase falta autorizar este sitio: Authentication > Configuración > Dominios autorizados.',
+ 'auth/operation-not-allowed':'En Firebase falta activar "Google" en Authentication > Método de acceso.',
+ 'auth/operation-not-supported-in-this-environment':'Este navegador no deja abrir la ventana de Google. Abre la app en Chrome o Safari.',
+ 'auth/web-storage-unsupported':'Este navegador no deja abrir la ventana de Google (bloquea los datos de sitios). Abre la app en Chrome o Safari.',
+ 'auth/user-disabled':'Esta cuenta está deshabilitada.','auth/too-many-requests':'Demasiados intentos. Espera unos minutos.',
+ 'auth/invalid-api-key':'La configuración de Firebase no es válida.',SDK_LOAD:'No pude cargar Google. Revisa tu internet e intenta otra vez.',NO_CLOUD:'Primero conecta Firebase.',
+ FEDERATED_USER_ID_ALREADY_LINKED:'Esa cuenta de Google ya está unida a otra cuenta de Mis Finanzas.',EMAIL_EXISTS:'Ese correo ya está en otra cuenta de Mis Finanzas.',
+ PERMISSION:'En Firebase faltan las reglas de seguridad de Firestore.',AUTH:'La sesión venció. Vuelve a entrar con Google.',WRONG_USER:'Esa cuenta de Google no es la de este perfil. Elige la cuenta correcta.'};
+const gCancel=e=>/^auth\/(popup-closed-by-user|cancelled-popup-request|user-cancelled)$/.test(e&&e.code||'');
+const gMsg=e=>{const c=e&&e.code;if(c&&GERR[c])return GERR[c];if(c&&/^auth\//.test(c))return'Google no respondió ('+c.replace('auth/','')+'). Intenta otra vez.';const k=String(e&&e.message||e).split(' ')[0].split(':')[0];return GERR[k]||fbMsg(e)};
+
+/* abre la ventana de Google y devuelve la sesión con el formato de la app */
+async function gGoogle(btn){if(!cloudOn())throw gE('NO_CLOUD');if(!navigator.onLine)throw gE('OFFLINE');
+ const sp=btn&&btn.querySelector('span'),txt=sp&&sp.textContent;if(btn){btn.disabled=true;if(sp)sp.textContent='Abriendo Google…'}
+ try{let S;try{S=await gSdk()}catch(e){throw gE('SDK_LOAD')}
+  const prov=new S.U.GoogleAuthProvider();prov.addScope('email');prov.addScope('profile');prov.setCustomParameters({prompt:'select_account'});
+  let res;try{res=await S.U.signInWithPopup(S.auth,prov)}catch(e){
+   if(e&&e.code==='auth/account-exists-with-different-credential'){const cr=S.U.GoogleAuthProvider.credentialFromError(e);const x=gE('NEED_LINK');x.email=String(e.customData&&e.customData.email||'').toLowerCase();x.oauthIdToken=cr&&cr.idToken;throw x}
+   throw e}
+  const u=res.user,cr=S.U.GoogleAuthProvider.credentialFromResult(res);
+  const a={localId:u.uid,idToken:await u.getIdToken(),refreshToken:u.refreshToken,expiresIn:'3600',email:u.email||'',displayName:u.displayName||'',photoUrl:u.photoURL||'',oauthIdToken:cr&&cr.idToken};
+  S.U.signOut(S.auth).catch(()=>{});return a}
+ finally{if(btn){btn.disabled=false;if(sp)sp.textContent=txt}}}
+
+/* botón de las pantallas de bloqueo */
+async function gStart(mode,btn){let shown=false;try{const a=await gGoogle(btn);lockCloud('gwait');shown=true;await gAfter(a)}
+ catch(e){if(e.code==='NEED_LINK'){lockCloud('glink',{email:e.email,a:{oauthIdToken:e.oauthIdToken}});return}
+  if(gCancel(e))return toast(GERR.cancel);console.warn(e);
+  if(shown)lockCloud('gfail',{msg:gMsg(e)});else toast(gMsg(e))}}
+
+function gStamp(p,G){if(!p||!G)return;if(G.photo)p.photo=G.photo;p.prov='google';p.gOnly=!!G.gOnly;if(G.email&&!p.email)p.email=G.email}
+async function gAfter(a){
+ const email=String(a.email||'').toLowerCase();
+ if(!a.idToken||!a.localId)throw gE('auth/internal-error');
+ storeTok(a);const uid=a.localId;
+ let gOnly=true;try{const l=await fbAuth('accounts:lookup',{idToken:a.idToken});const u=l.users&&l.users[0];gOnly=!((u&&u.providerUserInfo)||[]).some(x=>x.providerId==='password')}catch(e){}
+ const G={uid,email,name:(a.displayName||email.split('@')[0]||'').slice(0,24),photo:/^https:/.test(a.photoUrl||'')?a.photoUrl:'',gOnly,a};
+ const local=PROFILES.find(x=>x.id===uid&&x.cloud&&x.wrapPw);
+ if(local){/* ya estaba en este dispositivo: solo falta la clave o la huella */gStamp(local,G);saveProfiles();logEvent('in','Google confirmó la cuenta '+email);lockScreen('unlock',local);toast('Google confirmó que eres tú. Ahora abre tus datos.');return}
+ const m=await fsGet(uid,`users/${uid}`);
+ if(!m||!m.wrapPw){lockCloud('gnew',G);return}
+ lockCloud('gopen',{...G,m})}
+
+function gWho(G){return`<div class="gsi-who">${G.photo?`<img src="${esc(G.photo)}" alt="" referrerpolicy="no-referrer">`:avatar({name:G.name||G.email,color:'#0b0b0c'})}<div><b>${esc(G.name||'')}</b><span>${esc(G.email||'')}</span></div></div>`}
+
+/* ================= 3.1: cambiar o recuperar la contraseña con un código del correo =================
+   Gratis (plan Spark): Firebase envía un correo con un enlace que lleva el código. Al tocarlo se abre
+   esta app (si en Firebase > Authentication > Plantillas la "URL de acción" apunta a la app) o se pega
+   el enlace aquí. El código dura 1 hora y sirve una sola vez.
+   Cifrado: el código cambia la contraseña para ENTRAR, pero no abre los datos cifrados. Los datos se
+   abren con el código de recuperación o en un dispositivo donde ya estás adentro (o con huella).
+   Desde adentro se renueva el cifrado con una llave nueva y se entrega un código de recuperación nuevo. */
+const gOob=t=>{t=String(t||'').trim();const m=t.match(/[?&#]oobCode=([^&#\s]+)/);if(m){try{return decodeURIComponent(m[1])}catch(e){return m[1]}}return/^[A-Za-z0-9_-]{20,}$/.test(t)?t:''};
+const OOBERR={EXPIRED_OOB_CODE:'El código venció (dura 1 hora). Pide otro correo.',INVALID_OOB_CODE:'El código no sirve o ya se usó. Pide otro correo y usa el más reciente.',WEAK_PASSWORD:'La contraseña debe tener al menos 6 caracteres.',EMAIL_NOT_FOUND:'No hay una cuenta con ese correo.',USER_DISABLED:'Esta cuenta está deshabilitada.',RESET_PASSWORD_EXCEED_LIMIT:'Pediste demasiados correos. Espera un rato e intenta otra vez.',TOO_MANY_ATTEMPTS_TRY_LATER:'Demasiados intentos. Espera unos minutos.',MISSING_EMAIL:'Escribe tu correo.',INVALID_EMAIL:'El correo no es válido.'};
+const oobMsg=e=>{const k=String(e&&e.message||e).split(' ')[0].split(':')[0];return OOBERR[k]||fbMsg(e)};
+const gSendCode=email=>fbAuth('accounts:sendOobCode',{requestType:'PASSWORD_RESET',email});
+const gSleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* volver a cifrar las fotos de recibos de este dispositivo con la llave nueva */
+async function gReenc(oldK,newK){if(!oldK||!D||!Array.isArray(D.tx))return;for(const t of D.tx.filter(t=>t&&t.photo)){try{const v=await IDB.get(P.id+':'+t.photo);if(v)await IDB.put(P.id+':'+t.photo,await encStr(newK,await decStr(oldK,v)))}catch(e){}}}
+
+/* renovar el cifrado con una contraseña (o clave) nueva: llave nueva, código de recuperación nuevo */
+let gRekeying=false;
+async function gRekey(newPw,hint){if(!P||!P.cloud||!KEY||!D)throw new Error('NO_SESSION');if(String(newPw||'').length<6)throw new Error('WEAK_PASSWORD');
+ gRekeying=true;
+ try{save(true);await saving;for(let i=0;i<150&&syncBusy;i++)await gSleep(100);clearTimeout(pushT);
+  const dkRaw=crypto.getRandomValues(new Uint8Array(32)),DK=await importDK(dkRaw),code=genCode(),salt=newSalt(),recSalt=newSalt();
+  const nw={salt,recSalt,wrapPw:await encStr(await deriveKey(newPw,salt),b64(dkRaw)),wrapRec:await encStr(await deriveKey(normCode(code),recSalt),b64(dkRaw)),check:await encStr(DK,'ok')};
+  const oldK=KEY,old={salt:P.salt,recSalt:P.recSalt,wrapPw:P.wrapPw,wrapRec:P.wrapRec,check:P.check};
+  Object.assign(P,nw);KEY=DK;
+  try{await cloudPushRaw()}catch(e){KEY=oldK;Object.assign(P,old);P.dirty=true;saveProfiles();throw e}
+  LS.set('fz_d_'+P.id,await encStr(DK,JSON.stringify(D)));delete P.mustChange;if(hint!==undefined)P.hint=hint;saveProfiles();
+  await gReenc(oldK,DK);if(P.bio){try{await KDB.put(P.id,DK)}catch(e){}}
+  setSync('ok');logEvent('pw','Se renovó el cifrado con una contraseña nueva');return code}
+ finally{gRekeying=false}}
+
+/* este dispositivo usa la llave nueva que se creó en otro dispositivo */
+async function gAdopt(m,dkRaw){gRekeying=true;
+ try{for(let i=0;i<150&&syncBusy;i++)await gSleep(100);
+  const DK=await importDK(dkRaw);if(await decStr(DK,m.check)!=='ok')throw new Error('BAD_KEY');
+  const rem=await cloudReadVault(P,m,DK);const oldK=KEY;D=P.dirty?mergeData(D,rem):rem;migrate();KEY=DK;
+  Object.assign(P,{salt:m.salt,wrapPw:m.wrapPw,wrapRec:m.wrapRec,recSalt:m.recSalt,check:m.check,rev:+m.rev||0});saveProfiles();
+  LS.set('fz_d_'+P.id,await encStr(DK,JSON.stringify(D)));await gReenc(oldK,DK);if(P.bio){try{await KDB.put(P.id,DK)}catch(e){}}
+  setSync('ok');logEvent('pw','Este dispositivo tomó la contraseña nueva')}
+ finally{gRekeying=false}
+ if(P.dirty)await cloudSync(true);render()}
+
+/* hoja con el código de recuperación nuevo (cuando ya estás adentro) */
+function gCodeSheet(code){openSheet('Tu nuevo código de recuperación',`<p class="sub" style="margin-top:0">Listo, tu contraseña cambió y tus datos quedaron cifrados con una llave nueva. <b>El código de recuperación anterior ya no sirve.</b> Guarda este en un lugar seguro: es la única forma de abrir tus datos si olvidas la contraseña.</p><div class="code" id="gcode">${esc(code)}</div><button class="pb o" id="gccopy" type="button" style="width:100%;justify-content:center;margin-bottom:10px">${I('copy')} Copiar código</button><label class="tog" style="font-size:14px"><span>Ya lo guardé en un lugar seguro</span><input type="checkbox" id="gcck"></label><button class="pb" id="gcok" type="button" style="width:100%;justify-content:center" disabled>Listo</button><p class="lbl" style="margin-top:12px">En tus otros celulares o computadores te pediremos la contraseña nueva una vez.</p>`,()=>{
+ $('#gccopy').onclick=async()=>{try{await navigator.clipboard.writeText(code);toast('Código copiado')}catch(e){toast('Cópialo a mano')}};$('#gcck').onchange=e=>$('#gcok').disabled=!e.target.checked;$('#gcok').onclick=()=>{closeSheet();toast('Contraseña cambiada')}})}
+/* renovar y, si falla (por ejemplo sin internet), dejar un botón para reintentar sin volver a pedir el código */
+async function gRekeyUI(np,hint,signIn){if(signIn&&P&&P.email){try{storeTok(await fbAuth('accounts:signInWithPassword',{email:P.email,password:np,returnSecureToken:true}))}catch(e){console.warn(e)}}
+ try{const code=await gRekey(np,hint);gCodeSheet(code);return true}
+ catch(e){console.warn(e);openSheet('Falta un paso',`<p class="sub" style="margin-top:0">Tu contraseña para entrar ya cambió, pero no pude terminar de guardar el cifrado nuevo (${esc(oobMsg(e))}). Revisa tu internet y toca el botón. No cierres la app mientras tanto.</p><button class="pb" id="grk" type="button" style="width:100%;justify-content:center">${I('repeat')} Intentar otra vez</button>`,()=>{$('#grk').onclick=async e=>{e.currentTarget.disabled=true;await gRekeyUI(np,hint,signIn)}});return false}}
+
+/* después de cambiar la contraseña con el código (pantalla de bloqueo) */
+async function gAfterReset(email,np){
+ try{const r=await cloudSignIn(email,np);
+  if(r.empty){const code=await cloudCreate(email.split('@')[0],email,np,r.a);showRecCode(code);return}
+  if(r.ok){await cloudOpen(email,r.m,r.dkRaw,r.a.localId);cloudSync();toast('Listo, ya tienes contraseña nueva');return}
+  lockCloud('fopen',{email,pw:np,a:r.a,m:r.m})}
+ catch(e){console.warn(e);lockCloud('signin',{email});toast('Tu contraseña ya cambió. Entra con la nueva. ('+fbMsg(e)+')')}}
+
+/* cambiar la contraseña desde adentro sin recordar la actual: con el código del correo */
+function gPwCode(){const email=P.email||'';openSheet('Cambiar con un código',`<p class="sub" style="margin-top:0">Te enviaremos un correo a <b>${esc(email)}</b> con un código para cambiar la contraseña (llega como un enlace; dura 1 hora).</p>
+ <button class="pb o" id="pcsend" type="button" style="width:100%;justify-content:center;margin-bottom:14px">${I('mail')} Enviarme el código</button>
+ <div class="f"><label for="pcc">Pega aquí el enlace o el código del correo</label><input id="pcc" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…oobCode=…"></div>
+ <div class="two"><div class="f"><label for="pcn1">Contraseña nueva</label><input type="password" id="pcn1" autocomplete="new-password"></div><div class="f"><label for="pcn2">Repítela</label><input type="password" id="pcn2" autocomplete="new-password"></div></div>
+ <div class="f"><label for="pch">Pista (opcional)</label><input id="pch" maxlength="40" value="${esc(P.hint||'')}"></div>
+ <button class="btn pri full" id="pcok" type="button">${I('check')} Cambiar contraseña</button>
+ <p class="lbl" style="margin-top:12px">Si tocas el enlace del correo, Mis Finanzas se abre en otra pestaña y puedes terminar allá. Al cambiarla te daremos un código de recuperación nuevo.</p>`,()=>{
+ $('#pcsend').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await gSendCode(email);toast('Te enviamos el correo. Revisa también la carpeta de spam.');b.innerHTML=I('mail')+' Reenviar el código'}catch(x){toast(oobMsg(x))}b.disabled=false};
+ $('#pcok').onclick=async()=>{const oob=gOob(val('pcc'));if(!oob)return toast('Pega el enlace o el código que llegó a tu correo');const np=$('#pcn1').value;if(np.length<6||np!==$('#pcn2').value)return toast('La nueva no coincide o tiene menos de 6 caracteres');
+  const b=$('#pcok');b.disabled=true;
+  try{const v=await fbAuth('accounts:resetPassword',{oobCode:oob});if(String(v.email||'').toLowerCase()!==email.toLowerCase()){b.disabled=false;return toast('Ese código es de otro correo')}
+   await fbAuth('accounts:resetPassword',{oobCode:oob,newPassword:np})}
+  catch(x){b.disabled=false;return toast(oobMsg(x))}
+  logEvent('pw','Contraseña cambiada con el código del correo');
+  await gRekeyUI(np,val('pch'),true)}})}
+
+/* cuenta solo de Google sin recordar la clave: Google confirma que eres tú */
+function gPwGoogle(){openSheet('Nueva clave de Mis Finanzas',`<p class="sub" style="margin-top:0">Confirma con Google que eres tú y elige una clave nueva. Tus datos quedarán cifrados con una llave nueva y te daremos un código de recuperación nuevo.</p>
+ <div class="two"><div class="f"><label for="gk1">Clave nueva (mínimo 6)</label><input type="password" id="gk1" autocomplete="new-password"></div><div class="f"><label for="gk2">Repítela</label><input type="password" id="gk2" autocomplete="new-password"></div></div>${gBtn('gkgo','Confirmar con Google y guardar')}`,()=>{gPreload();
+ $('#gkgo').onclick=async e=>{const np=$('#gk1').value;if(np.length<6||np!==$('#gk2').value)return toast('La clave nueva no coincide o tiene menos de 6 caracteres');
+  let a;try{a=await gGoogle(e.currentTarget);if(a.localId!==P.id)throw gE('WRONG_USER')}catch(x){return toast(gCancel(x)?GERR.cancel:gMsg(x))}
+  storeTok(a);await gRekeyUI(np)}})}
+
+/* ================= pantallas de bloqueo nuevas ================= */
+{const _lc=lockCloud;lockCloud=function(mode,extra={}){const box=$('#lockbox');$('#lock').style.display='grid';
+ const back=`<button class="link" id="lback" type="button" style="margin-top:14px">← Volver</button>`;
+ const toStart=()=>PROFILES.length?lockScreen():_lc('start');
+ if(mode==='gwait'||mode==='fwait'){box.innerHTML=`<div id="gsi-wait"><div class="gsi-spin" role="status" aria-label="Cargando"></div><h1 style="font-size:22px;text-align:center">${mode==='gwait'?'Entrando con Google…':'Revisando el código…'}</h1><p class="sub" style="text-align:center">Un momento, por favor.</p></div>`;return}
+ if(mode==='gfail'){box.innerHTML=`<h1 style="font-size:24px">No se pudo entrar con Google</h1><p class="sub">${esc(extra.msg||'Ocurrió un error.')}</p>${gBtn('gretry','Intentar otra vez')}${back}`;
+  $('#gretry').onclick=e=>gStart('signin',e.currentTarget);$('#lback').onclick=toStart;gPreload();return}
+ if(mode==='gnew'){const G=extra;box.innerHTML=`<h1 style="font-size:24px">Crea tu clave de Mis Finanzas</h1>${gWho(G)}
+  <p class="sub">Entras con Google, pero tus finanzas se guardan <b>cifradas con una clave que solo tú sabes</b>. Ni Google ni nosotros la vemos. Te la pediremos al abrir tus datos en otro celular o computador; en este podrás entrar con huella o rostro.</p>
+  <form id="gnf"><div class="f"><label for="gn1">¿Cómo te llamas?</label><input id="gn1" required maxlength="24" value="${esc(G.name||'')}"></div>
+  <div class="two"><div class="f"><label for="gp1">Clave (mínimo 6)</label><input id="gp1" type="password" required minlength="6" autocomplete="new-password"></div><div class="f"><label for="gp2">Repítela</label><input id="gp2" type="password" required autocomplete="new-password"></div></div>
+  <button class="pb" type="submit" style="width:100%;justify-content:center">${I('check')} Crear mi cuenta</button></form>
+  <p class="sub" style="font-size:12.5px;margin-top:12px">${I('shield')} Después te daremos un código de recuperación por si olvidas la clave.</p>${back}`;
+  $('#lback').onclick=()=>_lc('start');
+  $('#gnf').onsubmit=async e=>{e.preventDefault();const p1=$('#gp1').value;if(p1.length<6)return toast('Usa al menos 6 caracteres');if(p1!==$('#gp2').value)return toast('Las claves no coinciden');
+   const b=e.submitter||$('#gnf .pb');b.disabled=true;b.textContent='Creando…';
+   try{const code=await cloudCreate(val('gn1')||G.name||G.email.split('@')[0],G.email,p1,G.a);gStamp(P,G);saveProfiles();await cloudPushRaw();logEvent('new','Se creó la cuenta con Google '+G.email);showRecCode(code)}
+   catch(x){toast(gMsg(x));b.disabled=false;b.innerHTML=I('check')+' Crear mi cuenta'}};return}
+ if(mode==='gopen'){const G=extra;box.innerHTML=`<h1 style="font-size:24px">Hola${G.m.name?', '+esc(G.m.name):''}</h1>${gWho({...G,name:G.m.name||G.name})}
+  <p class="sub">Escribe tu <b>clave de Mis Finanzas</b> para abrir tus datos en este dispositivo.${G.m.prov==='google'?'':' Si creaste la cuenta con correo, es la misma contraseña de siempre.'}</p>
+  <form id="gof"><div class="pwrow"><input type="password" id="go1" required autocomplete="current-password" placeholder="Clave de Mis Finanzas" aria-label="Clave de Mis Finanzas"><button class="pb" type="submit" aria-label="Entrar">${I('chr')}</button></div></form>
+  <button class="link" id="gforgot" type="button" style="margin-top:14px;color:var(--mute)">Olvidé mi clave</button>${back}`;
+  setTimeout(()=>$('#go1')?.focus(),80);$('#lback').onclick=()=>_lc('start');$('#gforgot').onclick=()=>lockCloud('grecover',G);
+  $('#gof').onsubmit=async e=>{e.preventDefault();const b=e.submitter||$('#gof .pb');b.disabled=true;let dkRaw;
+   try{dkRaw=unb64(await decStr(await deriveKey($('#go1').value,G.m.salt),G.m.wrapPw))}catch(x){b.disabled=false;$('#go1').value='';$('#go1').placeholder='Clave incorrecta, intenta otra vez';box.classList.remove('shake');void box.offsetWidth;box.classList.add('shake');return}
+   try{await cloudOpen(G.email,G.m,dkRaw,G.uid);gStamp(P,G);saveProfiles();cloudSchedule();logEvent('in','Ingreso con Google');cloudSync()}catch(x){b.disabled=false;toast(gMsg(x))}};return}
+ if(mode==='grecover'){const G=extra;box.innerHTML=`<h1 style="font-size:24px">Olvidé mi clave</h1><p class="sub">Escribe el <b>código de recuperación</b> que guardaste al crear la cuenta y elige una clave nueva. Sin ese código nadie puede abrir tus datos, ni siquiera quien hizo la app.</p>
+  <div class="f"><label for="gr1">Código de recuperación</label><input id="gr1" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" style="text-transform:uppercase;letter-spacing:.06em"></div>
+  <div class="two"><div class="f"><label for="gr2">Clave nueva</label><input id="gr2" type="password" autocomplete="new-password"></div><div class="f"><label for="gr3">Repítela</label><input id="gr3" type="password" autocomplete="new-password"></div></div>
+  <button class="pb" id="grok" type="button" style="width:100%;justify-content:center">${I('key')} Abrir mis datos</button>
+  <p class="sub" style="font-size:12.5px;margin-top:12px">¿Sin código? Si en este dispositivo entras con huella o rostro, entra así y cambia la clave en Seguridad con "Confirmar con Google".</p>${back}`;
+  $('#lback').onclick=()=>G.m?lockCloud('gopen',G):lockScreen();
+  $('#grok').onclick=async()=>{const np=$('#gr2').value;if(np.length<6||np!==$('#gr3').value)return toast('La clave nueva no coincide o tiene menos de 6 caracteres');const b=$('#grok');b.disabled=true;
+   try{const m=G.m||await fsGet(G.uid,`users/${G.uid}`);if(!m||!m.wrapRec)throw new Error('No encontré tu cuenta en la nube');let dkRaw;
+    try{dkRaw=unb64(await decStr(await deriveKey(normCode(val('gr1')),m.recSalt),m.wrapRec))}catch(x){b.disabled=false;return toast('El código no es correcto')}
+    const m2=await cloudRewrap(null,m,dkRaw,np,G.uid);await cloudOpen(G.email||m.email,m2,dkRaw,G.uid);gStamp(P,{...G,photo:G.photo||P.photo});saveProfiles();cloudSchedule();logEvent('pw','Acceso recuperado con el código de recuperación');toast('Listo, ya tienes clave nueva')}
+   catch(x){b.disabled=false;if(x.message==='AUTH'){lockCloud('gfail',{msg:GERR.AUTH})}else toast(gMsg(x))}};return}
+ if(mode==='glink'){box.innerHTML=`<h1 style="font-size:24px">Ya tienes una cuenta</h1><p class="sub">El correo <b>${esc(extra.email)}</b> ya tiene una cuenta de Mis Finanzas con contraseña. Escríbela una vez para unir Google a esa cuenta; después podrás entrar con cualquiera de los dos.</p>
+  <form id="glf"><div class="f"><label for="gl1">Contraseña de Mis Finanzas</label><input id="gl1" type="password" required autocomplete="current-password"></div><button class="pb" type="submit" style="width:100%;justify-content:center">${I('check')} Unir y entrar</button></form>
+  <button class="link" id="glforgot" type="button" style="margin-top:14px;color:var(--mute)">Olvidé mi contraseña</button>${back}`;
+  $('#lback').onclick=()=>_lc('start');$('#glforgot').onclick=()=>lockCloud('forgot',{email:extra.email});
+  $('#glf').onsubmit=async e=>{e.preventDefault();const b=e.submitter||$('#glf .pb');b.disabled=true;b.textContent='Entrando…';const pw=$('#gl1').value;
+   try{const r=await cloudSignIn(extra.email,pw);
+    if(r.empty){const code=await cloudCreate(extra.email.split('@')[0],extra.email,pw,r.a);showRecCode(code);return}
+    if(r.needRec){_lc('recover',{email:extra.email,pw,a:r.a,m:r.m});return}
+    let linked=false;const gid=extra.a&&extra.a.oauthIdToken;
+    if(gid){try{const l=await fbAuth('accounts:signInWithIdp',{idToken:r.a.idToken,requestUri:gBase(),postBody:'id_token='+encodeURIComponent(gid)+'&providerId=google.com',returnSecureToken:true});if(l.idToken)storeTok(l);linked=true}catch(x){console.warn(x)}}
+    await cloudOpen(extra.email,r.m,r.dkRaw,r.a.localId);
+    if(linked){gStamp(P,{email:extra.email,gOnly:false});saveProfiles();cloudSchedule();toast('Listo: Google quedó unido a tu cuenta')}
+    else toast('Entraste con tu contraseña. No pude unir Google; intenta "Continuar con Google" otra vez más tarde.');cloudSync()}
+   catch(x){toast(fbMsg(x));b.disabled=false;b.innerHTML=I('check')+' Unir y entrar'}};return}
+
+ /* olvidé mi contraseña: pedir el código al correo */
+ if(mode==='forgot'){const em=extra.email||P?.email||PROFILES.find(x=>x.cloud&&!x.gOnly)?.email||'';
+  box.innerHTML=`<h1 style="font-size:24px">¿Olvidaste tu contraseña?</h1><p class="sub">Te enviamos un correo con un <b>código</b> para crear una contraseña nueva. Llega en unos minutos y dura 1 hora.</p>
+  <form id="fsf"><div class="f"><label for="ce3">Correo de tu cuenta</label><input id="ce3" type="email" required autocomplete="email" value="${esc(em)}"></div><button class="pb" id="fsend" type="submit" style="width:100%;justify-content:center">${I('mail')} Enviarme el código</button></form>
+  <button class="pb o" id="fhave" type="button" style="width:100%;justify-content:center;margin-top:10px">Ya tengo el código</button>${back}`;
+  $('#lback').onclick=toStart;$('#fhave').onclick=()=>lockCloud('fcode',{email:val('ce3').toLowerCase()});
+  $('#fsf').onsubmit=async e=>{e.preventDefault();const email=val('ce3').toLowerCase();if(!/^\S+@\S+\.\S+$/.test(email))return toast('Escribe un correo válido');const b=$('#fsend');b.disabled=true;
+   try{await gSendCode(email);lockCloud('fcode',{email,sent:true})}catch(x){b.disabled=false;toast(oobMsg(x))}};return}
+ /* escribir la contraseña nueva con el código (o con el enlace del correo) */
+ if(mode==='fcode'){const em=extra.email||'';
+  box.innerHTML=`<h1 style="font-size:24px">Crea tu contraseña nueva</h1>
+  ${extra.oob?`<p class="sub">Código confirmado${em?' para <b>'+esc(em)+'</b>':''}. Elige tu contraseña nueva.</p>`:`<p class="sub">${extra.sent?'Te enviamos el correo':'Busca el correo de Mis Finanzas'}${em?' a <b>'+esc(em)+'</b>':''} (mira también en spam). <b>Toca el botón o enlace del correo</b> y esta pantalla se abre sola. Si se abre en otro navegador, mantén presionado el enlace, cópialo y pégalo aquí.</p>
+  <div class="f"><label for="fc1">Código o enlace del correo</label><input id="fc1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…oobCode=…"></div>`}
+  <form id="fcf"><div class="two"><div class="f"><label for="fc2">Contraseña nueva</label><input id="fc2" type="password" required minlength="6" autocomplete="new-password"></div><div class="f"><label for="fc3">Repítela</label><input id="fc3" type="password" required autocomplete="new-password"></div></div>
+  <button class="pb" id="fcok" type="submit" style="width:100%;justify-content:center">${I('check')} Cambiar contraseña</button></form>
+  ${extra.oob||!em?'':`<button class="link" id="fres" type="button" style="margin-top:14px;color:var(--mute)">Reenviar el correo</button>`}${back}`;
+  $('#lback').onclick=()=>extra.oob?toStart():lockCloud('forgot',{email:em});
+  $('#fres')&&($('#fres').onclick=async()=>{try{await gSendCode(em);toast('Te enviamos otro correo. Usa el más reciente.')}catch(x){toast(oobMsg(x))}});
+  $('#fcf').onsubmit=async e=>{e.preventDefault();const oob=extra.oob||gOob(val('fc1'));if(!oob)return toast('Pega el enlace o el código que llegó a tu correo');
+   const np=$('#fc2').value;if(np.length<6)return toast('Usa al menos 6 caracteres');if(np!==$('#fc3').value)return toast('Las contraseñas no coinciden');
+   const b=$('#fcok');b.disabled=true;b.textContent='Cambiando…';let email=em;
+   try{const v=await fbAuth('accounts:resetPassword',{oobCode:oob});email=String(v.email||em).toLowerCase();await fbAuth('accounts:resetPassword',{oobCode:oob,newPassword:np})}
+   catch(x){b.disabled=false;b.innerHTML=I('check')+' Cambiar contraseña';return toast(oobMsg(x))}
+   logEvent('pw','Contraseña cambiada con el código del correo');await gAfterReset(email,np)};return}
+ /* la contraseña ya cambió: abrir los datos cifrados */
+ if(mode==='fopen'){const {email,pw,a,m}=extra;const local=PROFILES.find(x=>x.id===a.localId&&x.cloud);const bio=local&&local.bio;
+  box.innerHTML=`<h1 style="font-size:24px">Contraseña cambiada</h1><p class="sub">Ya entras con tu contraseña nueva. Falta abrir tus datos: están cifrados y el correo no puede abrirlos (así nadie más puede). Elige cómo:</p>
+  ${bio?`<button class="biob" id="fbio" type="button">${bioIcon()}<span>Abrir con ${bioName()} de este dispositivo</span></button>`:''}
+  <button class="pb${bio?' o':''}" id="frec" type="button" style="width:100%;justify-content:center;margin-top:10px">${I('key')} Tengo mi código de recuperación</button>
+  <details style="margin-top:16px"><summary class="sub" style="cursor:pointer">No tengo ninguno de los dos</summary>
+  <p class="sub" style="font-size:13.5px">Si tienes Mis Finanzas abierta en otro celular o computador (o entras allí con huella), cambia la contraseña desde allá: Seguridad > Cambiar contraseña > "cambiarla con un código". Si no, tus datos guardados no se pueden abrir y solo queda empezar de cero con esta cuenta.</p>
+  <div class="f"><label for="fdel">Para borrar los datos de la nube y empezar de cero escribe: BORRAR</label><input id="fdel" autocomplete="off"></div><button class="btn danger full" id="fzero" type="button">${I('trash')} Empezar de cero</button></details>${back}`;
+  $('#lback').onclick=toStart;$('#frec').onclick=()=>_lc('recover',{email,pw,a,m});
+  $('#fzero').onclick=async()=>{if($('#fdel').value.trim().toUpperCase()!=='BORRAR')return toast('Escribe BORRAR para confirmar');const b=$('#fzero');b.disabled=true;
+   try{const code=await cloudCreate((m&&m.name)||email.split('@')[0],email,pw,a);logEvent('del','Se empezó de cero después de cambiar la contraseña');showRecCode(code)}catch(x){b.disabled=false;toast(fbMsg(x))}};
+  if(bio)$('#fbio').onclick=async()=>{const b=$('#fbio');b.disabled=true;gRekeying=true;let r;try{r=await bioUnlock(local)}finally{gRekeying=false}
+   if(r!==true){b.disabled=false;return toast(r==='cancel'?'Cancelaste la huella o el rostro.':'No se pudo abrir con '+bioName()+'. Usa tu código de recuperación.')}
+   await gRekeyUI(pw)};
+  return}
+
+ _lc(mode,extra);
+ if(['start','create','signin'].includes(mode)&&cloudOn()&&!$('#gsi1',box)){
+  const w=document.createElement('div');w.className='gsi-wrap';
+  w.innerHTML=mode==='start'?`${gBtn('gsi1')}<div class="or"><span>o con tu correo</span></div>`:`${gBtn('gsi1',mode==='create'?'Crear cuenta con Google':'Continuar con Google')}<div class="or"><span>o con correo y contraseña</span></div>`;
+  const anchor=mode==='start'?$('.grid',box):$('form',box);
+  if(anchor){anchor.before(w);$('#gsi1',box).onclick=e=>gStart(mode,e.currentTarget);gPreload()}}
+}}
+
+/* guardar lo último que trajo la nube al entrar con contraseña */
+let G_LAST=null;
+{const _si=cloudSignIn;cloudSignIn=async function(email,pw){G_LAST=null;const r=await _si(email,pw);if(r&&r.ok)G_LAST={email,m:r.m,dkRaw:r.dkRaw,uid:r.a.localId};return r}}
+
+/* desbloqueo: si la contraseña o la clave cambió en otro dispositivo, se trae la llave nueva de la nube */
+{const _lg=login;login=async function(prof,pw){
+ if(prof&&prof.cloud&&prof.prov==='google'){
+  try{let dkRaw=null;try{dkRaw=unb64(await decStr(await deriveKey(pw,prof.salt),prof.wrapPw))}catch(e){}
+   if(!dkRaw&&navigator.onLine&&cloudOn()){try{const m=await fsGet(prof.id,`users/${prof.id}`);if(m&&m.wrapPw&&m.wrapPw!==prof.wrapPw){dkRaw=unb64(await decStr(await deriveKey(pw,m.salt),m.wrapPw));
+      if(m.check&&m.check!==prof.check){const ok=await cloudOpen(prof.email,m,dkRaw,prof.id);if(ok){gStamp(P,{photo:prof.photo,gOnly:prof.gOnly,email:prof.email});saveProfiles();cloudSync()}return ok}
+      Object.assign(prof,{salt:m.salt,wrapPw:m.wrapPw,wrapRec:m.wrapRec,recSalt:m.recSalt});saveProfiles()}}
+    catch(e){if(e.message==='AUTH')setTimeout(()=>toast('Si cambiaste tu clave en otro dispositivo, toca "Otra cuenta" y vuelve a entrar con Google.'),400)}}
+   if(!dkRaw)return prof.gOnly?false:_lg(prof,pw);
+   const k=await importDK(dkRaw);const ok=await openWith(prof,k,'clave');if(ok){if(prof.bio)KDB.put(prof.id,k);cloudSync()}return ok}catch(e){return false}}
+ const ok=await _lg(prof,pw);
+ if(!ok&&G_LAST&&prof&&G_LAST.uid===prof.id&&G_LAST.m.check&&G_LAST.m.check!==prof.check){const L=G_LAST;G_LAST=null;
+  try{const o=await cloudOpen(L.email,L.m,L.dkRaw,L.uid);if(o)cloudSync();return o}catch(e){console.warn(e);return false}}
+ return ok}}
+
+/* pantalla de bloqueo de un perfil de Google: dice "clave" y "Olvidé mi clave" usa el código de recuperación */
+{const _ls=lockScreen;lockScreen=function(mode='unlock',sel=null){_ls(mode,sel);const box=$('#lockbox');
+ const p=sel||PROFILES[0];if(!p||p.prov!=='google'||!$('#pw',box))return;
+ $('#pw',box).placeholder='Clave de Mis Finanzas';$('#pw',box).setAttribute('aria-label','Clave de Mis Finanzas');
+ const sub=$('.unl .sub',box);if(sub&&!p.bio)sub.textContent='Escribe tu clave de Mis Finanzas';
+ const f=$('#forgot',box);if(f){f.textContent='Olvidé mi clave';if(p.gOnly)f.onclick=()=>lockCloud('grecover',{uid:p.id,email:p.email,photo:p.photo,name:p.name})}}}
+
+/* datos de Google en la nube (users/{uid}): foto y forma de entrar */
+{const _mo=metaOf;metaOf=function(p){const o=_mo(p);if(p&&p.photo&&/^https:\/\//.test(p.photo)&&p.photo.length<1500)o.photo=p.photo;if(p&&p.prov)o.prov=p.prov;return o}}
+
+/* Seguridad > Cambiar contraseña: opción para cuando no recuerdas la actual */
+{const _cp=changePwSheet;changePwSheet=function(force){_cp(force);if(!(P&&P.cloud))return;const s=$('#sheet');const g=P.prov==='google'&&P.gOnly;
+ if(g){const h=s.querySelector('h2 span');if(h)h.textContent='Cambiar clave de Mis Finanzas';
+  s.querySelectorAll('label').forEach(l=>{l.textContent=l.textContent.replace('Contraseña actual','Clave actual')});
+  const b=$('#pwok',s);if(b){b.innerHTML=I('check')+' Guardar clave';
+   b.onclick=async()=>{const np=$('#np_').value;if(np.length<6||np!==$('#np2_').value)return toast('La nueva no coincide o tiene menos de 6 caracteres');b.disabled=true;
+    try{let dkRaw;try{dkRaw=unb64(await decStr(await deriveKey($('#op').value,P.salt),P.wrapPw))}catch(e){b.disabled=false;return toast('La clave actual no es correcta')}
+     P.salt=newSalt();P.wrapPw=await encStr(await deriveKey(np,P.salt),b64(dkRaw));P.hint=val('nh_');saveProfiles();await cloudPushRaw();logEvent('pw','Se cambió la clave de Mis Finanzas');closeSheet();toast('Clave cambiada en todos tus dispositivos')}
+    catch(e){b.disabled=false;toast(gMsg(e))}}}}
+ const b=$('#pwok',s);if(!b||$('#pwcode',s))return;
+ const lk=document.createElement('button');lk.className='link';lk.type='button';lk.id='pwcode';lk.style.cssText='margin-top:14px;color:var(--mute);width:100%';
+ lk.textContent=g?'No recuerdo mi clave actual: confirmar con Google':'No recuerdo mi contraseña actual: cambiarla con un código al correo';
+ b.after(lk);lk.onclick=()=>g?gPwGoogle():gPwCode()}}
+
+/* Sincronización: reconectar con Google, o tomar la contraseña nueva de otro dispositivo */
+{const _ss=syncSheet;syncSheet=function(){_ss.apply(this,arguments);if(!P)return;const s=$('#sheet');
+ if(SYNC.state==='key'){const sn=$('#snow',s);if(sn&&!$('#kok',s)){const w=document.createElement('div');
+   w.innerHTML=`<p class="banner" style="display:block">Cambiaste tu ${P.prov==='google'?'clave':'contraseña'} en otro dispositivo. Escríbela aquí una vez para seguir sincronizando.</p><div class="f"><label for="kpw">${P.prov==='google'?'Clave nueva de Mis Finanzas':'Contraseña nueva'}</label><input type="password" id="kpw" autocomplete="current-password"></div><button class="pb" id="kok" type="button" style="width:100%;justify-content:center">${I('key')} Usar la nueva</button>`;
+   sn.replaceWith(w);
+   $('#kok',s).onclick=async e=>{const b=e.currentTarget,pw=$('#kpw').value;b.disabled=true;
+    try{let m;try{m=await fsGet(P.id,`users/${P.id}`)}catch(x){if(x.message==='AUTH'&&P.prov!=='google'){storeTok(await fbAuth('accounts:signInWithPassword',{email:P.email,password:pw,returnSecureToken:true}));m=await fsGet(P.id,`users/${P.id}`)}else throw x}
+     let dkRaw;try{dkRaw=unb64(await decStr(await deriveKey(pw,m.salt),m.wrapPw))}catch(x){b.disabled=false;return toast((P.prov==='google'?'La clave':'La contraseña')+' no es correcta')}
+     closeSheet();await gAdopt(m,dkRaw);toast('Listo, ya sincroniza con la '+(P.prov==='google'?'clave':'contraseña')+' nueva')}
+    catch(x){b.disabled=false;toast(gMsg(x))}}}
+  return}
+ if(SYNC.state!=='auth')return;const rc=$('#rcon',s);if(!rc)return;
+ if(P.prov==='google'&&!$('#gsirc',s)){const w=document.createElement('div');w.innerHTML=gBtn('gsirc','Reconectar con Google');w.style.margin='0 0 12px';
+  if(P.gOnly){const f=$('#rpw',s)?.closest('.f');f&&f.remove();rc.replaceWith(w)}else rc.before(w);gPreload();
+  $('#gsirc',s).onclick=async e=>{try{const a=await gGoogle(e.currentTarget);if(a.localId!==P.id)throw gE('WRONG_USER');storeTok(a);closeSheet();await cloudSync(true);toast(SYNC.state==='ok'?'Cuenta reconectada':syncLabel())}catch(x){toast(gCancel(x)?GERR.cancel:gMsg(x))}}}
+ /* contraseña: si cambió con el código del correo, se renueva el cifrado o se toma la llave nueva */
+ const rc2=$('#rcon',s);if(rc2)rc2.onclick=async()=>{const pw=val('rpw');rc2.disabled=true;
+  try{const a=await fbAuth('accounts:signInWithPassword',{email:P.email,password:pw,returnSecureToken:true});storeTok(a);
+   const m=await fsGet(P.id,`users/${P.id}`);let dkRaw=null;if(m&&m.wrapPw){try{dkRaw=unb64(await decStr(await deriveKey(pw,m.salt),m.wrapPw))}catch(x){}}
+   if(m&&m.check&&m.check!==P.check&&dkRaw){closeSheet();await gAdopt(m,dkRaw);toast('Cuenta reconectada con tu contraseña nueva');return}
+   if(m&&m.wrapPw&&!dkRaw&&m.check===P.check){closeSheet();await gRekeyUI(pw);return}
+   closeSheet();await cloudSync(true);toast('Cuenta reconectada')}
+  catch(x){rc2.disabled=false;toast(fbMsg(x))}}}}
+
+/* la sincronización espera mientras se renueva el cifrado y avisa si la llave cambió en otro dispositivo */
+{const _cs=cloudSync;cloudSync=async function(force){if(gRekeying)return;if(SYNC.state==='key'&&!force)return;
+ await _cs(force);
+ if(SYNC.state==='err'&&P&&P.cloud&&navigator.onLine&&!syncBusy){try{const m=await fsGet(P.id,`users/${P.id}`);if(m&&m.check&&m.check!==P.check)setSync('key')}catch(e){}}}}
+{const _sl=syncLabel;syncLabel=function(){return SYNC.state==='key'?'Tu contraseña cambió en otro dispositivo':_sl()}}
+{const st=document.createElement('style');st.textContent='.ib.sync.s-key::after{background:var(--exp)}';document.head.appendChild(st)}
+
+/* al abrir la app: enlace del correo (?mode=resetPassword&oobCode=…) y botón de Google en la primera pantalla */
+setTimeout(async()=>{let q;try{q=new URLSearchParams(location.search)}catch(e){q=new URLSearchParams('')}
+ const md=q.get('mode'),oob=q.get('oobCode');
+ if(oob&&md){try{history.replaceState(null,'',location.pathname+location.hash)}catch(e){}}
+ if(oob&&md==='resetPassword'&&cloudOn()){lockCloud('fwait');
+  try{const v=await fbAuth('accounts:resetPassword',{oobCode:oob});lockCloud('fcode',{email:String(v.email||'').toLowerCase(),oob})}
+  catch(e){lockCloud('forgot',{});toast(oobMsg(e))}return}
+ if(oob&&(md==='verifyEmail'||md==='recoverEmail')&&cloudOn()){try{await fbAuth('accounts:update',{oobCode:oob});toast(md==='verifyEmail'?'Correo verificado':'Se recuperó tu correo anterior')}catch(e){toast(oobMsg(e))}}
+ /* la primera pantalla se dibujó antes de cargar este bloque: se vuelve a dibujar con el botón de Google */
+ if(!P&&$('#lock').style.display!=='none'&&$('#cs1')&&!$('#gsi1'))lockCloud('start')},0);
+
 }
 </script>
-<style id="fix-monto-3-2">
-/* 3.2: el monto grande no se corta al lado del micrófono y la cámara */
-.amtbox .amtin{flex:1 1 auto;min-width:0;width:100%;overflow:hidden;text-overflow:clip}
-.amtbox .chip,.amtbox .ib{flex:none}
+<style id="fix-monto-3-1">
+/* 3.1: el monto grande no se corta al lado del micrófono y la cámara */
+.amtbox .amtin{flex:1 1 0%!important;min-width:0!important;width:auto!important;padding-left:4px!important;padding-right:4px!important;overflow:hidden}
+.amtbox .chip,.amtbox .ib,.amtbox label.ib{flex:none!important}
 </style>
-<script id="fix-monto-3-2-js">
+<script id="fix-monto-3-1-js">
 (function(){
- /* Achica la letra del monto según cuánto mide, para que siempre se vea completo */
+ /* Mide el texto del monto y achica la letra para que quepa entero */
+ var cv=document.createElement('canvas'),cx=cv.getContext('2d');
  function ajustar(el){ if(!el||!el.classList||!el.classList.contains('amtin')) return;
-  var n=(el.value||el.placeholder||'').length, t=42;
-  if(n>6) t=36; if(n>8) t=30; if(n>10) t=26; if(n>12) t=22; if(n>15) t=18;
-  el.style.fontSize=t+'px';
-  var g=0; while(el.scrollWidth>el.clientWidth+1 && t>14 && g<20){ t-=2; el.style.fontSize=t+'px'; g++; }
+  var txt=el.value||el.placeholder||''; var cs=getComputedStyle(el);
+  var disp=el.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0)-6;
+  if(disp<=0) return;
+  var base=42; cx.font=(cs.fontWeight||'800')+' '+base+'px '+cs.fontFamily;
+  var w=cx.measureText(txt).width+Math.max(0,txt.length-1)*base*-0.03;
+  var t=base; if(w>disp) t=Math.max(14,Math.floor(base*disp/w));
+  el.style.setProperty('font-size',t+'px','important');
  }
+ function todos(){var a=document.querySelectorAll('.amtin');for(var i=0;i<a.length;i++)ajustar(a[i]);}
  document.addEventListener('input',function(e){ajustar(e.target)},true);
  document.addEventListener('change',function(e){ajustar(e.target)},true);
- new MutationObserver(function(){ var a=document.querySelectorAll('.amtin'); for(var i=0;i<a.length;i++) ajustar(a[i]); })
-  .observe(document.documentElement,{childList:true,subtree:true});
- window.addEventListener('resize',function(){ var a=document.querySelectorAll('.amtin'); for(var i=0;i<a.length;i++) ajustar(a[i]); });
+ document.addEventListener('focusin',function(e){ajustar(e.target)},true);
+ new MutationObserver(function(){todos();setTimeout(todos,60);setTimeout(todos,400);})
+  .observe(document.body||document.documentElement,{childList:true,subtree:true});
+ window.addEventListener('resize',todos);
+ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(todos);
 })();
 </script>
+
 </body></html>
