@@ -1,5 +1,15 @@
-const C='mis-finanzas-4.6.12111009';const FILES=['./','./index.html','./manifest.json','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png'];
+const C='mis-finanzas-3.0.12142200';const FILES=['./','./index.html','./manifest.json','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./privacidad.html','./terminos.html'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;const html=e.request.mode==='navigate'||u.pathname.endsWith('/')||u.pathname.endsWith('.html');if(html){e.respondWith(fetch(e.request,{cache:'no-store'}).then(res=>{if(res.ok)caches.open(C).then(c=>c.put(e.request,res.clone()));return res}).catch(()=>caches.match(e.request,{ignoreSearch:true}).then(r=>r||caches.match('./index.html'))));return}e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>{const net=fetch(e.request).then(res=>{if(res.ok)caches.open(C).then(c=>c.put(e.request,res.clone()));return res}).catch(()=>r);return r||net}))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.matchAll({type:'window'}).then(l=>l.length?l[0].focus():clients.openWindow('./')))});
+/* 2.9: recordatorios de pago con la app cerrada (Android, app instalada). Solo lee nombre y día de cada pago. */
+const RP=n=>String(n).padStart(2,'0');const RD=d=>d.getFullYear()+'-'+RP(d.getMonth()+1)+'-'+RP(d.getDate());
+function remDb(){return new Promise((ok,ko)=>{const r=indexedDB.open('fz-rem',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)})}
+const remG=(db,k)=>new Promise(ok=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(null)});
+const remP=(db,k,v)=>new Promise(ok=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>ok();t.onerror=()=>ok()});
+function remNext(day,now){for(let m=0;m<2;m++){const y=now.getFullYear(),mo=now.getMonth()+m;const dim=new Date(y,mo+1,0).getDate();const d=new Date(y,mo,Math.min(day,dim));if(RD(d)>=RD(now))return d}return null}
+async function remCheck(){const db=await remDb();const c=await remG(db,'cfg');if(!c||!c.on||!c.items)return;const now=new Date();now.setHours(0,0,0,0);const sent=(await remG(db,'sent'))||{};const lines=[];
+ for(const i of c.items){const d=remNext(+i.day,now);if(!d)continue;const ds=RD(d);const n=Math.round((d-now)/864e5);const key=i.k+'@'+ds;if(n<=c.days&&!sent[key]&&i.skip!==ds.slice(0,7)){sent[key]=1;lines.push(i.name+' vence '+(n===0?'hoy':n===1?'mañana':'en '+n+' días'))}}
+ if(!lines.length)return;await remP(db,'sent',sent);await self.registration.showNotification('Pagos que se acercan',{body:lines.join('\n'),icon:'icon-192.png',badge:'icon-192.png',tag:'fz-rem'})}
+self.addEventListener('periodicsync',e=>{if(e.tag==='fz-rem')e.waitUntil(remCheck().catch(()=>{}))});

@@ -1,7 +1,7 @@
 {
  "name": "Mis Finanzas",
  "short_name": "Finanzas",
- "description": "Control de finanzas personales, familiares y del negocio",
+ "description": "Finanzas personales, familiares y del negocio en pesos colombianos",
  "start_url": "./index.html",
  "scope": "./",
  "display": "standalone",
@@ -35,5 +35,11 @@
    "type": "image/png",
    "purpose": "maskable"
   }
+ ],
+ "id": "./",
+ "categories": [
+  "finance",
+  "productivity",
+  "business"
  ]
 }
