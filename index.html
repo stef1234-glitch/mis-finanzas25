@@ -1728,8 +1728,7 @@ async function cloudSync(force){if(!P||!P.cloud||!cloudOn())return;if(syncBusy){
 function setSync(s,msg=''){SYNC.state=s;SYNC.msg=msg;if(s==='ok')SYNC.at=new Date();const b=$('#tsync');if(b){b.className='ib sync s-'+s;b.title=syncLabel()}}
 function syncLabel(){return{idle:'Nube',sync:'Sincronizando…',ok:'Sincronizado'+(SYNC.at?' '+SYNC.at.toLocaleTimeString('es-CO',{hour:'numeric',minute:'2-digit'}):''),off:'Sin conexión: se sincroniza al volver',err:'No se pudo sincronizar',auth:'Vuelve a conectar tu cuenta',perm:'Faltan las reglas de Firestore'}[SYNC.state]||''}
 let pushT;function cloudSchedule(){if(!P?.cloud)return;P.dirty=true;saveProfiles();clearTimeout(pushT);pushT=setTimeout(()=>cloudSync(),2500)}
-setInterval(()=>{if(P?.cloud&&!document.hidden)cloudSync()},150000);
-window.addEventListener('online',()=>cloudSync());document.addEventListener('visibilitychange',()=>{if(!document.hidden)cloudSync()});
+/* 3.1: la sincronización automática (reloj, volver a la app, recuperar internet) está en el bloque 3.1 */
 function syncSheet(){openSheet('Sincronización',`<div class="unl" style="margin-bottom:6px"><div class="biog">${I('cloud')}</div><b style="font-family:var(--fn);font-size:18px;font-weight:500">${esc(P.email||'')}</b><span class="lbl">${esc(syncLabel())}</span></div>
  ${SYNC.state==='perm'?`<p class="banner" style="display:block">En Firebase faltan las reglas de seguridad de Firestore. Revisa el paso 4 de la guía.</p>`:''}
  ${SYNC.state==='auth'?`<div class="f"><label for="rpw">Escribe tu contraseña para reconectar</label><input type="password" id="rpw"></div><button class="pb" id="rcon" type="button" style="width:100%;justify-content:center">Reconectar</button>`:`<button class="pb" id="snow" type="button" style="width:100%;justify-content:center">${I('repeat')} Sincronizar ahora</button>`}
@@ -1875,8 +1874,7 @@ async function homeBoot(){H.members=[];H.st='none';H.role='';H.sig='';
  if(P?.cloud&&PENDING.join){const c=PENDING.join;PENDING.join=null;try{await homeJoin(c);toast('Ya eres parte del hogar')}catch(e){toast(e.message)}}
  if(P?.cloud&&cloudOn()&&!D.home&&!D.settings.noAutoHome){try{const a=await fsGet(P.id,'public/auto');if(a&&a.code){await homeJoin(a.code);toast('Te uniste automáticamente al hogar familiar')}}catch(e){}}
  if(hOn()){H.st='load';await homeSync()}}
-setInterval(()=>{if(hOn()&&!document.hidden)homeSync()},150000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)homeSync()});
+/* 3.1: el hogar se sincroniza desde el bloque 3.1 */
 
 /* ---------- pantalla Familia: tarjeta del hogar ---------- */
 function homeCard(){const ym=thisYM();
@@ -1934,7 +1932,7 @@ function inviteSheet(codeShown){const act=(D.home.invs||[]).filter(x=>Date.parse
 {const f0=VIEWS.familia,m0=f0.mount;VIEWS.familia=()=>homeCard()+f0();VIEWS.familia.mount=()=>{m0&&m0();homeMount()}}
 
 /* ================= PERSONALIZAR ================= */
-const APP_VER='3.0.12142200',APP_VNAME='3.0';
+const APP_VER='3.1.12150150',APP_VNAME='3.1';
 const UI_DEF={accent:'',zoom:100,dense:false,sharp:false,hide:[],tabs:['movimientos','presupuesto'],wh:[]};
 const uiS=()=>Object.assign({},UI_DEF,(typeof D!=='undefined'&&D&&D.settings.ui)||{});
 const HIDEABLE=[['analisis','Análisis'],['proyectos','Proyectos'],['negocio','Negocio'],['metas','Metas'],['deudas','Deudas'],['fijos','Pagos fijos'],['patrimonio','Patrimonio'],['familia','Familia'],['retos','Retos'],['pqrsf','PQRSF']];
@@ -2279,7 +2277,7 @@ function plAdmin(){openSheet('Planes de clientes',`<div class="f"><label for="pa
  <div class="sec" style="margin-top:18px">Datos que ve el cliente</div><div class="f"><label for="pc1">Precio (texto)</label><input id="pc1" value="${esc((PL.cfg||{}).price||'')}" placeholder="Ej: US$5,99 al mes"></div><div class="f"><label for="pc2">Cómo pagar</label><input id="pc2" value="${esc((PL.cfg||{}).pay||'')}" placeholder="Ej: Nequi 3XX XXX XXXX a nombre de Stef"></div><div class="f"><label for="pc3">Tu WhatsApp (con 57)</label><input id="pc3" inputmode="tel" value="${esc((PL.cfg||{}).wa||'')}" placeholder="573001234567"></div><button class="pb" id="pc4" type="button">${I('check')} Guardar datos de pago</button>`,()=>{
  const out=t=>{$('#pa7').textContent=t};const id=()=>val('pa1').replace(/\s/g,'');
  const addM=(from,m)=>{const d=pd(from);d.setMonth(d.getMonth()+m);return dstr(d)};
- $('#pa4').onclick=async()=>{if(id().length<10)return out('Pega el ID completo del cliente.');try{const cur=await fsGet(P.id,'plans/'+id());const base=cur&&cur.until&&cur.until>today()?cur.until:today();const until=addM(base,+val('pa3'));await fsSet(P.id,'plans/'+id(),{plan:'pro',until,name:val('pa2')||(cur&&cur.name)||'',upd:today()});out('Listo: Pro hasta '+until+'. El cliente lo ve al abrir la app o tocar "Ya pagué, revisar".')}catch(e){out('No se pudo: '+(e.message==='PERMISSION'?'tu cuenta no es administradora en Firebase (revisa el paso de admins).':fbMsg(e)))}};
+ $('#pa4').onclick=async()=>{if(id().length<10)return out('Pega el ID completo del cliente.');try{const cur=await fsGet(P.id,'plans/'+id());const base=cur&&cur.until&&cur.until>today()?cur.until:today();const until=addM(base,+val('pa3'));await fsSet(P.id,'plans/'+id(),{plan:'pro',until,name:val('pa2')||(cur&&cur.name)||'',upd:today()});out('Listo: Pro hasta '+until+'. El cliente lo ve solo en unos minutos (la app revisa el plan cada 5 minutos).')}catch(e){out('No se pudo: '+(e.message==='PERMISSION'?'tu cuenta no es administradora en Firebase (revisa el paso de admins).':fbMsg(e)))}};
  $('#pa5').onclick=async()=>{try{const cur=await fsGet(P.id,'plans/'+id());out(cur?`${cur.name||'Sin nombre'}: ${cur.plan==='pro'?'Pro hasta '+cur.until:'sin plan'}`:'Ese ID no tiene plan.')}catch(e){out('No se pudo consultar.')}};
  $('#pa6').onclick=async()=>{try{await fsSet(P.id,'plans/'+id(),{plan:'free',until:'2000-01-01',name:val('pa2'),upd:today()});out('Plan quitado.')}catch(e){out('No se pudo.')}};
  $('#pc4').onclick=async()=>{try{await fsSet(P.id,'plans/_cfg',{price:val('pc1'),pay:val('pc2'),wa:val('pc3')});PL.cfg={price:val('pc1'),pay:val('pc2'),wa:val('pc3')};out('Datos guardados.')}catch(e){out('No se pudo guardar.')}}})}
@@ -2465,7 +2463,7 @@ plOffer=function(n){n=n||0;const i=planInfo();if(i.k==='pro')return;if(($('#shee
  $('#pa3',s).closest('.f').insertAdjacentHTML('beforebegin',`<div class="f"><label for="pa0">Plan</label><select id="pa0"><option value="pro">Pro (1 persona)</option><option value="familia">Familiar (Pro para el titular y 6 personas más)</option></select></div>`);
  $('#pc2',s).closest('.f').insertAdjacentHTML('beforebegin',`<div class="f"><label for="pc5">Precio del plan Familiar (texto)</label><input id="pc5" value="${esc((PL.cfg||{}).pricef||'')}" placeholder="Ej: US$24,99 al mes"></div>`);
  const out=t=>{$('#pa7').textContent=t};const id=()=>val('pa1').replace(/\s/g,'');const addM=(from,m)=>{const d=pd(from);d.setMonth(d.getMonth()+m);return dstr(d)};
- $('#pa4').onclick=async()=>{if(id().length<10)return out('Pega el ID completo del cliente.');try{const cur=await fsGet(P.id,'plans/'+id());const base=cur&&cur.until&&cur.until>today()?cur.until:today();const until=addM(base,+val('pa3'));const plan=val('pa0');await fsSet(P.id,'plans/'+id(),{plan,until,upd:today()});if(val('pa2'))try{await fsSet(P.id,'plnotes/'+id(),{name:val('pa2')})}catch(e){}out(`Listo: ${plan==='familia'?'Familiar':'Pro'} hasta ${until}. El cliente lo ve al abrir la app o tocar "Ya pagué, revisar".`)}catch(e){out('No se pudo: '+(e.message==='PERMISSION'?'tu cuenta no es administradora en Firebase, o faltan las reglas nuevas.':fbMsg(e)))}};
+ $('#pa4').onclick=async()=>{if(id().length<10)return out('Pega el ID completo del cliente.');try{const cur=await fsGet(P.id,'plans/'+id());const base=cur&&cur.until&&cur.until>today()?cur.until:today();const until=addM(base,+val('pa3'));const plan=val('pa0');await fsSet(P.id,'plans/'+id(),{plan,until,upd:today()});if(val('pa2'))try{await fsSet(P.id,'plnotes/'+id(),{name:val('pa2')})}catch(e){}out(`Listo: ${plan==='familia'?'Familiar':'Pro'} hasta ${until}. El cliente lo ve solo en unos minutos (la app revisa el plan cada 5 minutos).`)}catch(e){out('No se pudo: '+(e.message==='PERMISSION'?'tu cuenta no es administradora en Firebase, o faltan las reglas nuevas.':fbMsg(e)))}};
  $('#pa5').onclick=async()=>{try{const cur=await fsGet(P.id,'plans/'+id());let nm='';try{nm=((await fsGet(P.id,'plnotes/'+id()))||{}).name||''}catch(e){}nm=nm||(cur&&cur.name)||'Sin nombre';out(cur?`${nm}: ${plValid(cur)?(cur.plan==='familia'?'Familiar':'Pro')+' hasta '+cur.until:'sin plan activo'}`:'Ese ID no tiene plan.')}catch(e){out('No se pudo consultar.')}};
  $('#pa6').onclick=async()=>{try{await fsSet(P.id,'plans/'+id(),{plan:'free',until:'2000-01-01',upd:today()});out('Plan quitado.')}catch(e){out('No se pudo.')}};
  $('#pc4').onclick=async()=>{const cfg={price:val('pc1'),pricef:val('pc5'),pay:val('pc2'),wa:val('pc3')};try{await fsSet(P.id,'plans/_cfg',cfg);PL.cfg=cfg;out('Datos guardados.')}catch(e){out('No se pudo guardar.')}}}}
@@ -2582,7 +2580,7 @@ function gbAdmin(){const c=GB.cfg;const f=(id,l,v,ph='')=>`<div class="f"><label
  <button class="pb" id="gcs" type="button" style="width:100%;justify-content:center">${I('check')} Guardar</button><p class="lbl" id="gco" style="margin:10px 0 0"></p>`,()=>{
   $('#gcs').onclick=async()=>{const num=id=>{const n=parseFloat(String(val(id)).replace(',','.'));return isFinite(n)?n:0};
    const cfg={pkg:val('gc1').trim(),playPro:val('gc2').trim(),playFam:val('gc3').trim(),region:val('gc4').trim()||'us-central1',fnUrl:val('gc5').trim(),gpayOn:val('gc6')==='1',gpayEnv:val('gc7'),gpayGateway:val('gc8').trim(),gpayGatewayMerchantId:val('gc9').trim(),gpayMerchantId:val('gc10').trim(),gpayMerchantName:val('gc11').trim(),gpayPro:String(num('gc12')),gpayFam:String(num('gc13')),gpayCur:(val('gc14').trim()||'USD').toUpperCase()};
-   try{await fsSet(P.id,'plans/_pay',cfg);GB.cfg=Object.assign({},GPAY_DEF,cfg);LS.set('fz_paycfg',cfg);$('#gco').textContent='Guardado. Los clientes lo ven al abrir la app.'}catch(e){$('#gco').textContent='No se pudo: '+(e.message==='PERMISSION'?'faltan las reglas nuevas de Firestore o tu cuenta no es administradora.':fbMsg(e))}}})}
+   try{await fsSet(P.id,'plans/_pay',cfg);GB.cfg=Object.assign({},GPAY_DEF,cfg);LS.set('fz_paycfg',cfg);$('#gco').textContent='Guardado. Los clientes lo ven en unos minutos.'}catch(e){$('#gco').textContent='No se pudo: '+(e.message==='PERMISSION'?'faltan las reglas nuevas de Firestore o tu cuenta no es administradora.':fbMsg(e))}}})}
 
 /* ---------- eliminar mi cuenta (requisito de Google Play) ---------- */
 async function delMyAccount(pw){const p=P;
@@ -2685,9 +2683,9 @@ function famSection(){if(!P||!P.cloud)return'';const i=planInfo();
   ${sh.uids.length<FAM_MAX?`<button class="pb" id="famadd" type="button">${I('plus')} Agregar persona</button>`:''}</div>`}
  if(i.fam)return`<div class="sec">Plan Familiar</div><div class="card" style="max-width:640px"><p style="margin:0 0 6px">Estás en el plan Familiar de <b>${esc(i.from||'otra persona')}</b>.</p><p class="lbl" style="margin:0 0 12px">Tienes todas las funciones Pro hasta el ${esc(i.until||'')}. Tus finanzas siguen siendo solo tuyas.</p><button class="btn" id="famleave" type="button">Salir del plan Familiar</button></div>`;
  if(i.k==='pro')return'';
- return`<div class="sec">¿Te comparten un plan Familiar?</div><div class="card" style="max-width:640px"><p class="lbl" style="margin:0 0 10px">Envíale tu ID de cuenta a quien paga el plan Familiar. Cuando te agregue, tendrás Pro al abrir la app.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="famcp" type="button">${I('copy')} Copiar mi ID</button><button class="btn" id="famsh" type="button">${I('share')} Enviar mi ID</button></div></div>`}
+ return`<div class="sec">¿Te comparten un plan Familiar?</div><div class="card" style="max-width:640px"><p class="lbl" style="margin:0 0 10px">Envíale tu ID de cuenta a quien paga el plan Familiar. Cuando te agregue, tendrás Pro en unos minutos.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="famcp" type="button">${I('copy')} Copiar mi ID</button><button class="btn" id="famsh" type="button">${I('share')} Enviar mi ID</button></div></div>`}
 function famAddSheet(){openSheet('Agregar persona al plan Familiar',`<p class="sub" style="margin:0 0 12px">Pídele a la persona que abra <b>Mi plan</b> en su app, toque <b>Enviar mi ID</b> y te lo mande.</p><div class="f"><label for="fma1">ID de cuenta de la persona</label><input id="fma1" autocomplete="off" placeholder="Pega aquí el ID"></div><div class="f"><label for="fma2">Nombre (para reconocerla)</label><input id="fma2" maxlength="30" placeholder="Ej: Esteban"></div><p class="lbl" id="fma4" style="margin:0 0 10px;min-height:18px"></p><button class="pb" id="fma3" type="button" style="width:100%;justify-content:center">${I('check')} Compartir mi plan</button>`,s=>{
- $('#fma3',s).onclick=async()=>{const b=$('#fma3',s);b.disabled=true;$('#fma4').textContent='Guardando…';try{await famAdd(val('fma1'),val('fma2'));closeSheet();render();toast('Listo. Tendrá Pro la próxima vez que abra la app.')}catch(e){$('#fma4').textContent=FAMERR[e.message]||('No se pudo: '+fbMsg(e));b.disabled=false}}})}
+ $('#fma3',s).onclick=async()=>{const b=$('#fma3',s);b.disabled=true;$('#fma4').textContent='Guardando…';try{await famAdd(val('fma1'),val('fma2'));closeSheet();render();toast('Listo. Tendrá Pro en unos minutos, sin hacer nada.')}catch(e){$('#fma4').textContent=FAMERR[e.message]||('No se pudo: '+fbMsg(e));b.disabled=false}}})}
 async function famShareId(){const txt=`Hola, este es mi ID de Mis Finanzas para que me agregues a tu plan Familiar: ${P.id}`;try{if(navigator.share){await navigator.share({text:txt});return}}catch(e){if(e&&e.name==='AbortError')return}window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank','noopener')}
 {const _pv=VIEWS.plan,_pm=VIEWS.plan.mount;
  VIEWS.plan=()=>{let h=_pv();const fs=famSection();if(fs){const k=h.indexOf('<div class="sec">Qué incluye cada plan</div>');h=k>=0?h.slice(0,k)+fs+h.slice(k):h+fs}return h};
@@ -3310,6 +3308,91 @@ TABOPT.push(['viajes','plane','Viajes'],['compartidos','split','Compartidos'],['
  D.pockets.on=true}}
 {const _rd=removeDemo;removeDemo=function(){_rd.apply(this,arguments);D.trips=(D.trips||[]).filter(t=>!t.demo);D.splits=(D.splits||[]).filter(s=>!s.demo)}}
 
+
+/* ================= 3.1: sincronización automática =================
+   Mientras la app está abierta y en pantalla se sincroniza sola:
+   - tus datos: cada 1 minuto (se puede cambiar a 2, 5 o 15 en la hoja de Sincronización)
+   - el hogar compartido: cada 2 minutos como mínimo
+   - tu plan (Pro, Familiar, prueba): cada 5 minutos
+   Además, al volver a la app y al recuperar internet. Lo que guardas se sigue subiendo a los 2,5 s.
+   Solo LEE la nube en cada vuelta; solo escribe si hay cambios tuyos sin subir (no gasta escrituras). */
+const AS_OPTS=[1,2,5,15],AS_PLAN_MIN=5,AS_HOME_MIN=2,AS_TICK=15000;
+const AS={last:0,home:0,plan:0,fails:0,run:false};
+const asMin=()=>{const v=+LS.get('fz_sync_min');return AS_OPTS.includes(v)?v:1};
+const asWord=m=>m===1?'1 minuto':m+' minutos';
+/* no se traen datos nuevos mientras llenas un formulario (casillas para escribir): se espera a que lo cierres */
+const AS_FIELDS='input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([readonly]),textarea';
+function asBusy(){const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&!a.readOnly)return true;const s=$('#sheet');return !!(s&&s.classList.contains('on')&&s.querySelector(AS_FIELDS))}
+const asPlanKey=()=>{try{const i=planInfo();return JSON.stringify([i.k,i.label,i.until||'',i.from||''])}catch(e){return ''}};
+function asRepaint(){try{if($('#sheet').classList.contains('on'))topBar();else render()}catch(e){}}
+async function asTick(why){
+ if(AS.run||!P||!P.cloud||!D||!KEY||!cloudOn()||document.hidden)return;
+ if(!navigator.onLine){if(SYNC.state!=='off')setSync('off');return}
+ AS.run=true;
+ try{const now=Date.now(),every=asMin()*60000,force=why==='visible'||why==='online';
+  /* si falló, espera más antes de reintentar (hasta 15 min); si hay que reconectar, solo al volver a la app */
+  const wait=SYNC.state==='auth'?Infinity:(SYNC.state==='err'||SYNC.state==='perm')?Math.min(every*2**AS.fails,900000):every;
+  if((force||now-AS.last>=wait)&&!syncBusy&&!asBusy()){
+   AS.last=now;const r0=P.rev,dirty=P.dirty;
+   await cloudSync();
+   if(SYNC.state==='ok'){AS.fails=0;if(!dirty&&P&&P.rev!==r0)toast('Se actualizaron tus datos desde otro dispositivo')}
+   else if(SYNC.state==='err'||SYNC.state==='perm')AS.fails=Math.min(AS.fails+1,4)}
+  if(P&&typeof hOn==='function'&&hOn()&&(force||now-AS.home>=Math.max(every,AS_HOME_MIN*60000))){AS.home=now;try{await homeSync()}catch(e){}}
+  if(P&&(force?now-AS.plan>=60000:now-AS.plan>=AS_PLAN_MIN*60000)){AS.plan=now;const k0=asPlanKey();let ok=false;try{ok=await plRefresh()}catch(e){}
+   if(ok&&P&&asPlanKey()!==k0){asRepaint();const i=planInfo();toast(i.k==='free'?'Tu plan cambió: ahora tienes el plan gratis':'Tu plan se actualizó: '+i.label)}}
+ }finally{AS.run=false}}
+/* al entrar ya se sincroniza todo una vez: el reloj arranca desde ahí */
+{const _al=afterLogin;afterLogin=function(){const r=_al.apply(this,arguments);const n=Date.now();AS.last=AS.home=AS.plan=n;AS.fails=0;return r}}
+if(!window._asT)window._asT=setInterval(()=>asTick('timer'),AS_TICK);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(()=>asTick('visible'),800)});
+window.addEventListener('online',()=>setTimeout(()=>asTick('online'),800));
+/* hoja de Sincronización: dice que es automática y deja elegir cada cuánto */
+{const _ss=syncSheet;syncSheet=function(){_ss.apply(this,arguments);const s=$('#sheet');const host=$('#snow',s)||$('#rcon',s);if(!host||$('#asmin',s))return;
+ const m=asMin();const box=document.createElement('div');box.innerHTML=`<div class="f" style="margin-top:14px"><label for="asmin">Sincronizar sola cada</label><select id="asmin">${AS_OPTS.map(x=>`<option value="${x}"${x===m?' selected':''}>${asWord(x)}</option>`).join('')}</select></div><p class="lbl" id="asinfo" style="margin:4px 0 0">No tienes que tocar nada: mientras la app está abierta se sincroniza sola cada ${asWord(m)}, al volver a abrirla y al recuperar internet. Lo que guardas se sube a los pocos segundos. Tu plan se revisa cada ${AS_PLAN_MIN} minutos.</p>`;
+ host.after(box);$('#asmin',s).onchange=e=>{const v=+e.target.value;LS.set('fz_sync_min',v);$('#asinfo',s).textContent=`No tienes que tocar nada: mientras la app está abierta se sincroniza sola cada ${asWord(v)}, al volver a abrirla y al recuperar internet. Lo que guardas se sube a los pocos segundos. Tu plan se revisa cada ${AS_PLAN_MIN} minutos.`;toast('Listo: se sincroniza sola cada '+asWord(v))}}}
+/* Mi plan: el plan se revisa solo, el botón queda por si alguien quiere revisar ya */
+{const _pv=VIEWS.plan,_pm=VIEWS.plan.mount;
+ VIEWS.plan=()=>_pv().replace('se refleja al abrir la app.',`se refleja sola en unos minutos.`).replace(/(Ya pagué, revisar<\/button><\/div>)/,`$1<p class="lbl" style="margin:10px 0 0">No tienes que tocar nada: la app revisa tu plan sola cada ${AS_PLAN_MIN} minutos.</p>`);
+ VIEWS.plan.mount=_pm}
+
+/* ================= 3.2: arreglo del plan pagado ================= */
+/* 1) "Ya pagué, revisar" decía "Tu plan está activo" aunque solo corriera la prueba gratis
+      (plPro() también es verdadero en la prueba). Ahora dice qué plan hay de verdad.
+   2) Panel de administración: no deja activar un ID incompleto y, si el plan es Familiar,
+      recuerda que el titular debe agregar a cada persona desde su app (desde la 2.9 el hogar ya no da Pro). */
+function plMsg(){const i=planInfo();
+ if(i.k==='pro')return i.days==null?'Tienes acceso total.':`Tu ${i.label} está activo hasta el ${i.until}.`;
+ if(i.k==='trial')return`Todavía no aparece un plan pagado en tu cuenta. Sigues en la prueba gratis (te quedan ${i.days} días).`;
+ return'Todavía no aparece un plan pagado en tu cuenta.'}
+{const _pm=VIEWS.plan.mount;VIEWS.plan.mount=function(){_pm&&_pm.apply(this,arguments);const b=$('#plre');if(!b)return;
+ b.onclick=async()=>{b.disabled=true;toast('Revisando…');let ok=false;try{ok=await plRefresh()}catch(e){ok=false}if(typeof AS!=='undefined')AS.plan=Date.now();b.disabled=false;
+  toast(ok?plMsg():'No pude conectarme. Revisa tu internet e intenta otra vez.');render()}}}
+{const _pa=plAdmin;plAdmin=function(){_pa.apply(this,arguments);const s=$('#sheet');const b=s&&$('#pa4',s);if(!b)return;const o=b.onclick;
+ b.onclick=async()=>{const id=val('pa1').replace(/\s/g,'');
+  if(!famIdOk(id)){$('#pa7').textContent='Ese ID no parece completo. Pídele al cliente que lo copie otra vez desde Mi plan (botón "Copiar mi ID").';return}
+  await o();const out=$('#pa7');
+  if(out&&/^Listo/.test(out.textContent)&&val('pa0')==='familia')out.textContent+=' Para su familia: cada persona abre Mi plan y toca "Enviar mi ID"; el titular abre Mi plan, toca "Agregar persona" y pega ese ID.'}}}
 }
+</script>
+<style id="fix-monto-3-2">
+/* 3.2: el monto grande no se corta al lado del micrófono y la cámara */
+.amtbox .amtin{flex:1 1 auto;min-width:0;width:100%;overflow:hidden;text-overflow:clip}
+.amtbox .chip,.amtbox .ib{flex:none}
+</style>
+<script id="fix-monto-3-2-js">
+(function(){
+ /* Achica la letra del monto según cuánto mide, para que siempre se vea completo */
+ function ajustar(el){ if(!el||!el.classList||!el.classList.contains('amtin')) return;
+  var n=(el.value||el.placeholder||'').length, t=42;
+  if(n>6) t=36; if(n>8) t=30; if(n>10) t=26; if(n>12) t=22; if(n>15) t=18;
+  el.style.fontSize=t+'px';
+  var g=0; while(el.scrollWidth>el.clientWidth+1 && t>14 && g<20){ t-=2; el.style.fontSize=t+'px'; g++; }
+ }
+ document.addEventListener('input',function(e){ajustar(e.target)},true);
+ document.addEventListener('change',function(e){ajustar(e.target)},true);
+ new MutationObserver(function(){ var a=document.querySelectorAll('.amtin'); for(var i=0;i<a.length;i++) ajustar(a[i]); })
+  .observe(document.documentElement,{childList:true,subtree:true});
+ window.addEventListener('resize',function(){ var a=document.querySelectorAll('.amtin'); for(var i=0;i<a.length;i++) ajustar(a[i]); });
+})();
 </script>
 </body></html>
