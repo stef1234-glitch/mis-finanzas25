@@ -1932,7 +1932,7 @@ function inviteSheet(codeShown){const act=(D.home.invs||[]).filter(x=>Date.parse
 {const f0=VIEWS.familia,m0=f0.mount;VIEWS.familia=()=>homeCard()+f0();VIEWS.familia.mount=()=>{m0&&m0();homeMount()}}
 
 /* ================= PERSONALIZAR ================= */
-const APP_VER='3.3.12160420',APP_VNAME='3.3';
+const APP_VER='3.4.12232245',APP_VNAME='3.4';
 const UI_DEF={accent:'',zoom:100,dense:false,sharp:false,hide:[],tabs:['movimientos','presupuesto'],wh:[]};
 const uiS=()=>Object.assign({},UI_DEF,(typeof D!=='undefined'&&D&&D.settings.ui)||{});
 const HIDEABLE=[['analisis','Análisis'],['proyectos','Proyectos'],['negocio','Negocio'],['metas','Metas'],['deudas','Deudas'],['fijos','Pagos fijos'],['patrimonio','Patrimonio'],['familia','Familia'],['retos','Retos'],['pqrsf','PQRSF']];
@@ -3882,6 +3882,231 @@ VIEWS.presupuesto.mount=()=>{const ym=UI.month,cs=catSpent(ym),t=totals(ym);cons
   openSheet(`Regla ${rn}/${rg}/${ra}`,t.inc?`<p class="lbl" style="margin:0 0 12px">Sobre ${money(t.inc)} de ingresos este mes.</p>${[['Necesidades',grp.necesidad,rn,'var(--pri)'],['Gustos',grp.gusto,rg,'var(--warn)'],['Ahorro',savedReal,ra,'var(--inc)']].map(([l,v,p,c])=>{const goal=t.inc*p/100;return `<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px"><b>${l} <span class="muted" style="font-weight:500">${pct(v,t.inc)} % (meta ${p} %)</span></b><span class="num m">${short(v)} / ${short(goal)}</span></div><div class="bar"><i style="width:${Math.min(100,pct(v,goal))}%;background:${c}"></i></div></div>`}).join('')}`:emptyBox('wallet','Registra tus ingresos del mes para repartirlos en bolsillos'))};
  $('#lhor').onclick=()=>{const hormigas=cats.filter(c=>c.hormiga);const hTot=hormigas.reduce((s,c)=>s+(cs[c.id]||0),0);const hCount=mtx(ym).filter(x=>x.type==='gasto'&&cat(x.cat).hormiga).length;
   openSheet('Gastos hormiga',`<div class="big num m" style="font-size:34px">${money(hTot)}</div><p class="lbl">${hCount} compras pequeñas este mes · ${short(hTot*12)} al año a este ritmo</p><div style="margin-top:10px">${hormigas.map(c=>`<span class="pill p-mute" style="margin:0 6px 6px 0">${esc(c.name)}: ${short(cs[c.id]||0)}</span>`).join('')}</div><p class="lbl" style="margin-top:6px">Marca más categorías como hormiga desde su configuración.</p>`)}};
+
+/* ================= 3.4: Google directo, usar sin cuenta e inicio más sencillo =================
+   1) Entrar con Google ya no pide "clave de Mis Finanzas". Los datos se siguen guardando cifrados
+      (AES-256), pero la llave queda en el espacio privado de la persona en la nube
+      (users/{uid}/llave/k, que solo esa persona puede leer según las reglas que ya existen).
+      Quien quiera la protección máxima puede activar en Seguridad "Pedir clave en otros dispositivos".
+      Las cuentas de Google que ya tenían clave siguen igual hasta que la quiten en Seguridad.
+   2) "Usar sin cuenta": los datos quedan solo en este dispositivo, sin contraseña (la llave se guarda
+      en el navegador). No puede unirse a un hogar ni a un plan Familiar. Puede crear su cuenta después
+      y sus datos se suben.
+   3) Pantalla de entrada: Continuar con Google, Entrar con mi correo, Usar sin cuenta. */
+const gkPath=u=>`users/${u}/llave/k`;
+async function gkSave(u,raw){await fsSet(u,gkPath(u),{k:b64(raw),t:Date.now()})}
+async function gkLoad(u){const d=await fsGet(u,gkPath(u));if(!d||!d.k)throw gE('NO_KEY');return unb64(d.k)}
+Object.assign(GERR,{NO_KEY:'No encontré la llave de tus datos en la nube. Revisa tu internet e intenta otra vez.'});
+const NPK=id=>'np:'+id;
+
+/* users/{uid}: marca de las cuentas de Google sin clave */
+{const _mo=metaOf;metaOf=function(p){const o=_mo(p);if(p&&p.gk)o.gk=true;return o}}
+
+/* mover las fotos de recibos de un perfil a otro (al crear la cuenta desde "sin cuenta") */
+async function npMovePhotos(oldId,oldK,newId,newK,d){if(!oldK||!d||!Array.isArray(d.tx))return;
+ for(const t of d.tx.filter(t=>t&&t.photo)){try{const v=await IDB.get(oldId+':'+t.photo);if(v)await IDB.put(newId+':'+t.photo,await encStr(newK,await decStr(oldK,v)))}catch(e){}}}
+function npForget(id){PROFILES=PROFILES.filter(x=>x.id!==id);saveProfiles();LS.del('fz_d_'+id);try{KDB.del(id);KDB.del(NPK(id))}catch(e){}}
+
+/* crear la cuenta de Google sin clave (carry = datos de "sin cuenta" que se suben) */
+async function gCreateDirect(G,carry){const a=G.a;storeTok(a);
+ const raw=crypto.getRandomValues(new Uint8Array(32)),DK=await importDK(raw);
+ const prof={id:G.uid,name:(G.name||G.email.split('@')[0]||'').slice(0,24),email:G.email,cloud:true,prov:'google',gOnly:G.gOnly!==false,gk:true,color:'#0b0b0c',check:await encStr(DK,'ok'),admin:true,created:today(),rev:0};
+ if(G.photo)prof.photo=G.photo;
+ const d=carry||blankData();if(!carry)d.settings.people[0]=prof.name;
+ await gkSave(prof.id,raw);/* primero la llave, para que los datos nunca queden sin poder abrirse */
+ PROFILES=[...PROFILES.filter(x=>x.id!==prof.id),prof];saveProfiles();
+ LS.set('fz_d_'+prof.id,await encStr(DK,JSON.stringify(d)));P=prof;KEY=DK;D=d;await cloudPushRaw();
+ logEvent('new','Se creó la cuenta con Google '+G.email);return prof}
+
+/* al abrir con la nube: el perfil local toma la forma de entrar que tiene la cuenta */
+{const _co=cloudOpen;cloudOpen=async function(email,m,dkRaw,uid){const lp=PROFILES.find(x=>x.id===uid);
+ if(lp){if(m&&m.gk){lp.gk=true;['salt','wrapPw','wrapRec','recSalt','hint'].forEach(k=>delete lp[k])}else delete lp.gk}
+ const ok=await _co(email,m,dkRaw,uid);if(ok&&P&&P.id===uid){if(m&&m.gk){P.gk=true;P.prov='google';P.gOnly=true}else delete P.gk;saveProfiles()}return ok}}
+
+/* abrir una cuenta de Google sin clave con la llave de la nube */
+async function gOpenDirect(G,m){const raw=await gkLoad(G.uid);const local=PROFILES.find(x=>x.id===G.uid&&x.cloud);
+ if(local&&local.check&&m&&local.check===m.check&&LS.get('fz_d_'+G.uid)){const k=await importDK(raw);local.gk=true;gStamp(local,G);saveProfiles();
+  const ok=await openWith(local,k,'Google');if(ok){if(local.bio)KDB.put(local.id,k);cloudSync()}return ok}
+ const ok=await cloudOpen(G.email||m.email,m,raw,G.uid);if(ok){gStamp(P,G);P.gk=true;saveProfiles();if(P.bio)KDB.put(P.id,KEY);cloudSync()}return ok}
+
+/* después de que Google confirma quién eres */
+{const _ga=gAfter;gAfter=async function(a){const email=String(a.email||'').toLowerCase();
+ if(!a.idToken||!a.localId)throw gE('auth/internal-error');storeTok(a);const uid=a.localId;
+ const m=await fsGet(uid,`users/${uid}`);
+ const G={uid,email,name:(a.displayName||email.split('@')[0]||'').slice(0,24),photo:/^https:/.test(a.photoUrl||'')?a.photoUrl:'',gOnly:true,a};
+ if(m&&m.gk){await gOpenDirect(G,m);logEvent('in','Ingreso con Google');return}
+ if(!m||(!m.wrapPw&&!m.check)){/* cuenta nueva: entra directo, sin clave */
+  let gOnly=true;try{const l=await fbAuth('accounts:lookup',{idToken:a.idToken});const u=l.users&&l.users[0];gOnly=!((u&&u.providerUserInfo)||[]).some(x=>x.providerId==='password')}catch(e){}
+  G.gOnly=gOnly;await gCreateDirect(G);afterLogin();cloudSync();toast('¡Bienvenida! Tu cuenta quedó lista');return}
+ return _ga(a)/* cuenta que ya tiene clave: como antes */}}
+
+/* desbloquear en este dispositivo una cuenta de Google sin clave */
+async function gUnlock(p,btn){let a;try{a=await gGoogle(btn)}catch(e){return toast(gCancel(e)?GERR.cancel:gMsg(e))}
+ if(a.localId!==p.id)return toast(GERR.WRONG_USER);storeTok(a);lockCloud('gwait');
+ const G={uid:p.id,email:p.email||String(a.email||'').toLowerCase(),name:p.name,photo:/^https:/.test(a.photoUrl||'')?a.photoUrl:(p.photo||''),gOnly:p.gOnly!==false,a};
+ try{const m=await fsGet(p.id,`users/${p.id}`);
+  if(m&&!m.gk&&m.wrapPw){delete p.gk;saveProfiles();lockCloud('gopen',{...G,m});return}
+  if(!m){lockCloud('gfail',{msg:'No encontré tu cuenta en la nube.'});return}
+  await gOpenDirect(G,m)}
+ catch(e){console.warn(e);lockCloud('gfail',{msg:gMsg(e)})}}
+
+/* ---------- usar sin cuenta (solo en este dispositivo, sin contraseña) ---------- */
+async function npCreate(name){const id=uid();const raw=crypto.getRandomValues(new Uint8Array(32)),DK=await importDK(raw);
+ if(!await KDB.put(NPK(id),DK))throw new Error('NO_IDB');
+ const prof={id,name:name.slice(0,24),color:'#0b0b0c',nopw:true,check:await encStr(DK,'ok'),admin:true,created:today()};
+ const d=blankData();d.settings.people[0]=prof.name;LS.set('fz_d_'+id,await encStr(DK,JSON.stringify(d)));
+ PROFILES.push(prof);saveProfiles();logEvent('new',`Se creó el perfil sin cuenta de ${prof.name}`);return openWith(prof,DK,'sin cuenta')}
+async function npOpen(p){const k=await KDB.get(NPK(p.id));if(!k){toast('No encontré la llave de este dispositivo. Si borraste los datos del navegador, los datos sin cuenta no se pueden abrir.');return false}
+ return openWith(p,k,'sin cuenta')}
+
+/* ---------- pantalla de entrada más sencilla ---------- */
+{const st=document.createElement('style');st.id='login-3-4';st.textContent=`
+.l34{text-align:center}
+.l34 h1{margin:0 0 6px}.l34 .sub{margin:0 0 22px}.l34 .gsi-btn{min-height:52px;font-size:16px}
+.l34 .pb.full{width:100%;justify-content:center;min-height:52px;margin-top:10px}
+.l34 .l34-no{display:block;width:100%;margin-top:18px;font-weight:600}
+.l34 .l34-foot{display:flex;justify-content:center;gap:18px;flex-wrap:wrap;margin-top:26px;padding-top:16px;border-top:1px solid var(--line)}
+.l34 .l34-foot .link{color:var(--mute);font-size:14px}
+.l34-pts{list-style:none;padding:0;margin:0 0 16px;text-align:left}.l34-pts li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;font-size:14.5px;line-height:1.4}
+.l34-pts li .i{flex:none;width:20px;height:20px;margin-top:1px}`;document.head.appendChild(st)}
+{const _lc=lockCloud;lockCloud=function(mode,extra={}){const box=$('#lockbox');
+ if(mode==='start'&&cloudOn()){$('#lock').style.display='grid';
+  box.innerHTML=`<div class="l34"><h1>Bienvenida</h1><p class="sub">Entra con un toque y ve tus finanzas en todos tus dispositivos.</p>
+  ${gBtn('l34g')}<button class="pb o full" id="l34e" type="button">${I('mail')} Entrar con mi correo</button>
+  <button class="link l34-no" id="l34n" type="button">Usar sin cuenta</button>
+  <div class="l34-foot"><button class="link" id="l34i" type="button">Tengo un código de invitación</button>${extra.back?'<button class="link" id="l34b" type="button">← Volver</button>':''}</div></div>`;
+  $('#l34g').onclick=e=>gStart('start',e.currentTarget);gPreload();
+  $('#l34e').onclick=()=>lockCloud('signin',{back34:extra.back});$('#l34n').onclick=()=>lockCloud('local',extra);$('#l34i').onclick=()=>lockCloud('join',extra);
+  $('#l34b')&&($('#l34b').onclick=()=>lockScreen());return}
+ if(mode==='local'){$('#lock').style.display='grid';
+  box.innerHTML=`<h1 style="font-size:24px">Usar sin cuenta</h1>
+  <ul class="l34-pts"><li>${I('lock')}<span>Todo se guarda <b>solo en este dispositivo</b>, cifrado.</span></li>
+  <li>${I('users')}<span>No podrás unirte a una familia ni compartir un plan.</span></li>
+  <li>${I('alert')}<span>Si cambias de celular o borras la app, los datos se pierden. Puedes hacer copias en Ajustes o crear tu cuenta después: tus datos se suben.</span></li></ul>
+  <form id="l34f"><div class="f"><label for="l34nm">¿Cómo te llamas?</label><input id="l34nm" required maxlength="24" autocomplete="nickname"></div>
+  <button class="pb" type="submit" style="width:100%;justify-content:center;min-height:52px">${I('check')} Empezar</button></form>
+  <button class="link" id="l34pw" type="button" style="margin-top:14px;color:var(--mute)">Prefiero protegerlo con una contraseña</button>
+  <button class="link" id="lback" type="button" style="margin-top:14px;display:block">← Volver</button>`;
+  setTimeout(()=>$('#l34nm')?.focus(),80);
+  $('#lback').onclick=()=>lockCloud('start',extra);$('#l34pw').onclick=()=>lockScreen('new');
+  $('#l34f').onsubmit=async e=>{e.preventDefault();const n=val('l34nm');if(!n)return toast('Escribe tu nombre');const b=e.submitter||$('#l34f .pb');b.disabled=true;
+   try{const ok=await npCreate(n);if(!ok)throw new Error('x')}catch(x){b.disabled=false;toast(x.message==='NO_IDB'?'Este navegador no deja guardar datos sin contraseña. Usa "Prefiero protegerlo con una contraseña".':'No se pudo crear. Intenta otra vez.')}};return}
+ _lc(mode,extra);
+ if(mode==='signin'||mode==='create'){$$('.gsi-wrap',box).forEach(x=>x.remove());
+  const fm=$('form',box);if(fm&&!$('#l34sw',box)){const w=document.createElement('button');w.className='link';w.type='button';w.id='l34sw';w.style.cssText='margin-top:14px;display:block';
+   w.textContent=mode==='signin'?'¿No tienes cuenta? Crea una con tu correo':'¿Ya tienes cuenta? Entra';w.onclick=()=>lockCloud(mode==='signin'?'create':'signin',extra);fm.after(w)}
+  const h=$('h1',box);if(h&&mode==='signin')h.textContent='Entra con tu correo';
+  const bk=$('#lback',box);if(bk&&extra.back34)bk.onclick=()=>lockCloud('start',{back:true})}}}
+
+/* ---------- desbloqueo más simple ---------- */
+{const _ls=lockScreen;lockScreen=function(mode='unlock',sel=null){
+ if(PROFILES.length===1&&(mode==='pick'||(mode==='unlock'&&!sel))){mode='unlock';sel=PROFILES[0]}/* un solo usuario: directo a su pantalla */
+ _ls(mode,sel);const box=$('#lockbox');
+ if(mode==='new'&&!$('#l34nb',box)){const b=document.createElement('button');b.className='link';b.type='button';b.id='l34nb';b.style.cssText='margin-top:14px;display:block';b.textContent='← Volver';b.onclick=()=>lockCloud('local');box.appendChild(b)}
+ const p=sel||PROFILES[0];const f=$('#pwf',box);
+ if(p&&f&&(mode==='unlock'||mode==='pick'||!mode)){
+  if(p.gk){const w=document.createElement('div');w.innerHTML=gBtn('gsiu','Entrar con Google');f.replaceWith(w);
+   const sub=$('.unl .sub',box);if(sub)sub.textContent=p.bio?'Desbloquea para ver tus finanzas':'Toca el botón para entrar';
+   $('#forgot',box)?.remove();gPreload();$('#gsiu',box).onclick=e=>gUnlock(p,e.currentTarget)}
+  else if(p.nopw){const w=document.createElement('div');w.innerHTML=`<button class="pb" id="npgo" type="button" style="width:100%;justify-content:center;min-height:52px">${I('chr')} Entrar</button>`;f.replaceWith(w);
+   const sub=$('.unl .sub',box);if(sub)sub.textContent='Tus datos están solo en este dispositivo';
+   $('#forgot',box)?.remove();$('#npgo',box).onclick=async e=>{e.currentTarget.disabled=true;if(!await npOpen(p))e.currentTarget.disabled=false}}
+  if(PROFILES.length<2)$('#other',box)?.remove();
+  const jo=$('#joinother',box);if(jo)jo.textContent='Usar otra cuenta'}}}
+
+/* sin contraseña no tiene sentido la huella */
+{const _bo=bioOffer;bioOffer=function(){if(P&&P.nopw)return;return _bo.apply(this,arguments)}}
+
+/* ---------- sin cuenta: no puede unirse a una familia ---------- */
+function npNeedAccount(){openSheet('Necesitas tu cuenta',`<p class="sub" style="margin:0 0 14px">Estás usando Mis Finanzas sin cuenta, así que no puedes unirte a una familia ni a un plan compartido. Crea tu cuenta (con Google es un toque) y tus datos actuales se suben.</p><button class="pb" id="npacc" type="button" style="width:100%;justify-content:center">${I('cloud')} Crear mi cuenta</button>`,()=>{$('#npacc').onclick=()=>{closeSheet();go34Account()}})}
+window.go34Account=go34Account;
+function go34Account(){UI.view='admin';UI.sub=UI.sub||{};UI.sub.adm='seguridad';render();setTimeout(()=>$('#sup')?.click(),60)}
+{const _hc=homeCard;homeCard=function(){if(P&&!P.cloud)return `<div class="card" style="margin-bottom:14px"><h3>Hogar conectado</h3><p style="margin:0 0 12px;color:var(--mute)">Estás usando la app sin cuenta, así que no puedes unirte a una familia. Crea tu cuenta (con Google es un toque) y tus datos se suben.</p><button class="pb" type="button" onclick="go34Account()">${I('cloud')} Crear mi cuenta</button></div>`;return _hc.apply(this,arguments)}}
+{const _js=joinSheet;joinSheet=function(){if(P&&!P.cloud)return npNeedAccount();return _js.apply(this,arguments)}}
+{const _hj=homeJoin;homeJoin=async function(c){if(!P||!P.cloud)throw new Error('Para unirte a una familia necesitas tu cuenta.');return _hj.apply(this,arguments)}}
+
+/* ---------- Seguridad: sin cuenta y Google sin clave ---------- */
+function gkOnSheet(){openSheet('Pedir clave en otros dispositivos',`<p class="sub" style="margin-top:0">Con esto tus datos quedan cifrados con una clave que solo tú sabes: <b>nadie más puede abrirlos</b>, ni Google ni quien maneja la app. Te la pediremos al entrar en un celular o computador nuevo. Te daremos un código de recuperación por si la olvidas.</p>
+ <div class="two"><div class="f"><label for="gko1">Clave (mínimo 6)</label><input type="password" id="gko1" autocomplete="new-password"></div><div class="f"><label for="gko2">Repítela</label><input type="password" id="gko2" autocomplete="new-password"></div></div>
+ <button class="pb" id="gkook" type="button" style="width:100%;justify-content:center">${I('lock')} Activar la clave</button>`,()=>{
+ $('#gkook').onclick=async e=>{const np=$('#gko1').value;if(np.length<6||np!==$('#gko2').value)return toast('La clave no coincide o tiene menos de 6 caracteres');const b=e.currentTarget;b.disabled=true;
+  P.gk=false;let code;try{code=await gRekey(np)}catch(x){P.gk=true;saveProfiles();b.disabled=false;return toast(gMsg(x))}
+  try{await fsDel(P.id,gkPath(P.id))}catch(x){console.warn(x)}
+  saveProfiles();logEvent('pw','Se activó la clave de Mis Finanzas');render();
+  openSheet('Guarda tu código de recuperación',`<p class="sub" style="margin-top:0">Listo: desde ahora tus datos se abren con tu clave. Si la olvidas, este código es la <b>única</b> forma de abrirlos.</p><div class="code">${esc(code)}</div><button class="pb o" id="gkcc" type="button" style="width:100%;justify-content:center;margin-bottom:10px">${I('copy')} Copiar código</button><label class="tog" style="font-size:14px"><span>Ya lo guardé en un lugar seguro</span><input type="checkbox" id="gkck"></label><button class="pb" id="gkcd" type="button" style="width:100%;justify-content:center" disabled>Listo</button>`,()=>{
+   $('#gkcc').onclick=async()=>{try{await navigator.clipboard.writeText(code);toast('Código copiado')}catch(x){toast('Cópialo a mano')}};$('#gkck').onchange=x=>$('#gkcd').disabled=!x.target.checked;$('#gkcd').onclick=closeSheet})}})}
+function gkOffSheet(){openSheet('Dejar de pedir la clave',`<p class="sub" style="margin-top:0">Entrarás solo con Google en cualquier dispositivo. La llave de tus datos quedará guardada en tu espacio privado de la nube: tus datos siguen cifrados, pero quien maneja el proyecto de Firebase o Google podría en teoría abrirlos.</p>
+ <div class="f"><label for="gkf1">Escribe tu clave actual para confirmar</label><input type="password" id="gkf1" autocomplete="current-password"></div>
+ <button class="pb" id="gkfok" type="button" style="width:100%;justify-content:center">${I('check')} Dejar de pedirla</button>`,()=>{
+ $('#gkfok').onclick=async e=>{const b=e.currentTarget;b.disabled=true;let raw;try{raw=unb64(await decStr(await deriveKey($('#gkf1').value,P.salt),P.wrapPw))}catch(x){b.disabled=false;return toast('La clave no es correcta')}
+  const old={salt:P.salt,wrapPw:P.wrapPw,wrapRec:P.wrapRec,recSalt:P.recSalt,hint:P.hint};
+  try{await gkSave(P.id,raw);P.gk=true;['salt','wrapPw','wrapRec','recSalt','hint'].forEach(k=>delete P[k]);await cloudPushRaw()}
+  catch(x){delete P.gk;Object.assign(P,old);saveProfiles();b.disabled=false;return toast(gMsg(x))}
+  saveProfiles();logEvent('pw','Se dejó de pedir la clave de Mis Finanzas');closeSheet();render();toast('Listo: ya entras solo con Google')}})}
+async function upGoogle(btn){const old=P,oldK=KEY,oldD=D;let a;try{a=await gGoogle(btn)}catch(e){return toast(gCancel(e)?GERR.cancel:gMsg(e))}
+ btn.disabled=true;try{storeTok(a);const uidG=a.localId,email=String(a.email||'').toLowerCase();const m=await fsGet(uidG,`users/${uidG}`);
+  const G={uid:uidG,email,name:old.name,photo:/^https:/.test(a.photoUrl||'')?a.photoUrl:'',gOnly:true,a};
+  if(!m||(!m.wrapPw&&!m.check)){await gCreateDirect(G,oldD);await npMovePhotos(old.id,oldK,P.id,KEY,oldD);npForget(old.id);closeSheet();render();cloudSync();toast('Listo: tu cuenta quedó creada y tus datos se subieron');return}
+  if(m.gk){const raw=await gkLoad(uidG);const ok=await cloudOpen(email,m,raw,uidG);if(!ok)throw new Error('No pude abrir esa cuenta');gStamp(P,G);P.gk=true;
+   D=mergeData(D,oldD);migrate();await npMovePhotos(old.id,oldK,P.id,KEY,oldD);save(true);cloudSchedule();npForget(old.id);closeSheet();render();toast('Listo: entraste a tu cuenta y se sumaron los datos de este dispositivo');return}
+  btn.disabled=false;toast('Esa cuenta de Google tiene clave. Sal de la app (Seguridad > Bloquear ahora > Usar otra cuenta) y entra con Google desde el inicio.')}
+ catch(e){console.warn(e);btn.disabled=false;toast(gMsg(e))}}
+{const _ms=ADM.mount.seguridad;ADM.mount.seguridad=function(){_ms.apply(this,arguments);if(!P)return;const row=id=>$('#'+id)?.closest('.sch');
+ if(P.nopw){row('sbio')?.remove();const r=row('spw');if(r){$('.t',r).innerHTML='Contraseña<br><span class="lbl">Sin contraseña: cualquiera con este dispositivo puede entrar</span>';const b=$('#spw',r);b.textContent='Ponerle';b.onclick=()=>changePwSheet(false)}}
+ if(P.cloud&&P.prov==='google'&&P.gOnly){const r=row('spw');if(r){
+  r.innerHTML=`<div class="ci" style="background:var(--card2)">${I('lock')}</div><span class="t">Pedir clave en otros dispositivos<br><span class="lbl">${P.gk?'Apagado: entras solo con Google':'Encendido: nadie más puede abrir tus datos'}</span></span><input type="checkbox" id="sgk" ${P.gk?'':'checked'} aria-label="Pedir clave en otros dispositivos">`;
+  $('#sgk',r).onchange=e=>{e.target.checked=!e.target.checked;P.gk?gkOnSheet():gkOffSheet()}}
+  if(P.gk)row('src')?.remove();
+  if(P.gk)$$('.card p').forEach(x=>{if(/y tu contraseña en cualquier/.test(x.textContent))x.innerHTML=`Entra con Google (<b>${esc(P.email||'')}</b>) en cualquier celular o computador para ver lo mismo. Los datos viajan cifrados.`})}
+ /* activar la nube desde "sin cuenta": también con Google */
+ const up=$('#sup');if(up){const o=up.onclick;up.onclick=function(){o.apply(this,arguments);const s=$('#sheet');const f=s&&$('.f',s);if(!f||$('#upg',s))return;
+  const w=document.createElement('div');w.className='gsi-wrap';w.innerHTML=`${gBtn('upg','Crear mi cuenta con Google')}<div class="or"><span>o con correo y contraseña</span></div>`;f.before(w);gPreload();
+  $('#upg',s).onclick=e=>upGoogle(e.currentTarget);
+  const okb=$('#upok',s);if(okb&&P.nopw){const oc=okb.onclick;okb.onclick=async function(){const oldId=P.id;await oc.apply(this,arguments);if(P&&P.id!==oldId)try{KDB.del(NPK(oldId))}catch(e){}}}}}}}
+
+/* ponerle contraseña a un perfil sin cuenta */
+{const _cp=changePwSheet;changePwSheet=function(force){if(!(P&&P.nopw))return _cp(force);
+ openSheet('Ponle contraseña',`<p class="sub" style="margin-top:0">Así nadie más podrá abrir tus finanzas en este dispositivo. Si la olvidas, los datos no se pueden recuperar (haz copias en Ajustes).</p>
+ <div class="two"><div class="f"><label for="npp1">Contraseña</label><input type="password" id="npp1" autocomplete="new-password"></div><div class="f"><label for="npp2">Repítela</label><input type="password" id="npp2" autocomplete="new-password"></div></div>
+ <div class="f"><label for="npph">Pista (opcional)</label><input id="npph" maxlength="40"></div><button class="pb" id="nppok" type="button" style="width:100%;justify-content:center">${I('check')} Guardar contraseña</button>`,()=>{
+ $('#nppok').onclick=async e=>{const np=$('#npp1').value;if(np.length<SH.cfg.minPw||np!==$('#npp2').value)return toast(`La contraseña no coincide o tiene menos de ${SH.cfg.minPw} caracteres`);const b=e.currentTarget;b.disabled=true;
+  try{const salt=newSalt(),k=await deriveKey(np,salt),oldK=KEY;await saving;
+   LS.set('fz_d_'+P.id,await encStr(k,JSON.stringify(D)));await gReenc(oldK,k);
+   Object.assign(P,{salt,check:await encStr(k,'ok'),hint:val('npph')});delete P.nopw;KEY=k;saveProfiles();KDB.del(NPK(P.id));
+   logEvent('pw','Se puso contraseña al perfil sin cuenta');closeSheet();render();setTimeout(bioOffer,600);toast('Listo: tu contraseña quedó puesta')}
+  catch(x){console.warn(x);b.disabled=false;toast('No se pudo guardar. Intenta otra vez.')}}})}}
+
+/* ---------- eliminar mi cuenta sin contraseña (sin cuenta o con Google) ---------- */
+{const _ds=delSheet;delSheet=function(){_ds.apply(this,arguments);if(!P)return;const s=$('#sheet');const pf=$('#dlp',s)?.closest('.f');
+ if(P.nopw&&pf){pf.style.display='none';$('#dlp',s).value='-';
+  $('#dlgo',s).onclick=async e=>{if(val('dlc').trim().toUpperCase()!=='ELIMINAR')return toast('Escribe ELIMINAR para confirmar');const id=P.id;e.currentTarget.disabled=true;
+   npForget(id);if(SH.summaries)delete SH.summaries[id];if(SH.sec)delete SH.sec[id];saveShared();P=null;KEY=null;D=null;closeSheet();lockScreen();toast('Tus datos fueron eliminados')}}
+ else if(P.cloud&&P.prov==='google'&&P.gOnly&&pf){pf.style.display='none';
+  const b=$('#dlgo',s);const w=document.createElement('p');w.className='lbl';w.style.margin='0 0 10px';w.textContent='Para confirmar que eres tú, Google te pedirá elegir tu cuenta.';b.before(w);gPreload();
+  b.onclick=async e=>{if(val('dlc').trim().toUpperCase()!=='ELIMINAR')return toast('Escribe ELIMINAR para confirmar');const bt=e.currentTarget;let a;
+   try{a=await gGoogle(bt)}catch(x){return toast(gCancel(x)?GERR.cancel:gMsg(x))}if(a.localId!==P.id)return toast(GERR.WRONG_USER);bt.disabled=true;storeTok(a);
+   try{try{await fsDel(P.id,gkPath(P.id))}catch(x){}
+    const _fa=fbAuth;fbAuth=async(path,body)=>path==='accounts:signInWithPassword'?a:_fa(path,body);
+    try{await delMyAccount('google')}finally{fbAuth=_fa}toast('Tu cuenta fue eliminada')}
+   catch(x){bt.disabled=false;toast(x.message||'No se pudo eliminar')}}}}}
+
+/* ---------- si la forma de entrar cambió en otro dispositivo, este la adopta ---------- */
+let gkChkAt=0;
+{const _cs=cloudSync;cloudSync=async function(force){
+ if(P&&P.cloud&&P.prov==='google'&&P.gOnly&&cloudOn()&&navigator.onLine&&(force||Date.now()-gkChkAt>600000)&&!gRekeying){gkChkAt=Date.now();
+  try{const m=await fsGet(P.id,`users/${P.id}`);
+   if(m&&m.gk&&!P.gk){P.gk=true;['salt','wrapPw','wrapRec','recSalt','hint'].forEach(k=>delete P[k]);saveProfiles()}
+   else if(m&&!m.gk&&P.gk&&m.wrapPw&&m.check===P.check){delete P.gk;Object.assign(P,{salt:m.salt,wrapPw:m.wrapPw,wrapRec:m.wrapRec,recSalt:m.recSalt});saveProfiles()}}catch(e){}}
+ return _cs.apply(this,arguments)}}
+
+/* la primera pantalla se dibujó antes de cargar este bloque: se vuelve a dibujar con la versión 3.4 */
+setTimeout(()=>{try{if(P||$('#lock').style.display==='none')return;
+ if(PROFILES.length&&($('#pwf')||$('#lockbox .profiles')))lockScreen();
+ else if(!PROFILES.length&&cloudOn()&&$('#cs1'))lockCloud('start')}catch(e){console.warn(e)}},0);
+
+/* la oferta de planes puede quedar esperando cuando se cierra la sesión: si ya no hay sesión, no hace nada */
+{const _po=plOffer;plOffer=function(){if(!P||!D)return;return _po.apply(this,arguments)}}
+
 }
 </script>
 <style id="fix-monto-3-1">
