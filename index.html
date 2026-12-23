@@ -1932,7 +1932,7 @@ function inviteSheet(codeShown){const act=(D.home.invs||[]).filter(x=>Date.parse
 {const f0=VIEWS.familia,m0=f0.mount;VIEWS.familia=()=>homeCard()+f0();VIEWS.familia.mount=()=>{m0&&m0();homeMount()}}
 
 /* ================= PERSONALIZAR ================= */
-const APP_VER='3.2.12150416',APP_VNAME='3.1';
+const APP_VER='3.3.12160420',APP_VNAME='3.3';
 const UI_DEF={accent:'',zoom:100,dense:false,sharp:false,hide:[],tabs:['movimientos','presupuesto'],wh:[]};
 const uiS=()=>Object.assign({},UI_DEF,(typeof D!=='undefined'&&D&&D.settings.ui)||{});
 const HIDEABLE=[['analisis','Análisis'],['proyectos','Proyectos'],['negocio','Negocio'],['metas','Metas'],['deudas','Deudas'],['fijos','Pagos fijos'],['patrimonio','Patrimonio'],['familia','Familia'],['retos','Retos'],['pqrsf','PQRSF']];
@@ -3721,6 +3721,167 @@ setTimeout(async()=>{let q;try{q=new URLSearchParams(location.search)}catch(e){q
  /* la primera pantalla se dibujó antes de cargar este bloque: se vuelve a dibujar con el botón de Google */
  if(!P&&$('#lock').style.display!=='none'&&$('#cs1')&&!$('#gsi1'))lockCloud('start')},0);
 
+
+/* ================= 3.3: PQRSF solo para cuentas pagas =================
+   Antes las PQRSF vivían dentro del hogar: todas las personas del hogar veían todas.
+   Ahora cada solicitud es un documento en la colección pqrsf/{id} de Firestore:
+   - Enviar: solo cuentas Pro o Familiar (y la administradora). La regla de Firestore también lo exige.
+   - Ver: cada persona ve solo las que ella envió. La administradora (admins/{uid}) ve las de todos.
+   - Las PQRSF viejas del hogar: cada quien ve solo las suyas, en "Anteriores".
+   El texto de la PQRSF no va cifrado de punta a punta, porque la administradora tiene que poder leerlo. */
+const PQC={items:[],t:0,st:'idle',busy:false};
+const pqKey=()=>'fz_pqc_'+(P&&P.id);
+const pqCloud=()=>!!(P&&P.cloud&&cloudOn());
+const pqPaid=()=>!!(PL.admin||plValid(PL.doc)||(PL.fam&&PL.fam.until&&PL.fam.until>=today()));
+const pqIsAdm=()=>!!PL.admin;
+function pqNorm(d){let log=[];try{log=JSON.parse(d.log||'[]')}catch(e){}
+ return{id:d._id,cloud:true,uid:d.uid,authorId:d.uid,rad:d.rad||'',type:PQ[d.type]?d.type:'P',subject:d.subject||'',detail:d.detail||'',priority:d.priority||'Media',area:d.area||'Otro',author:d.author||'',date:d.date||'',status:PQST[d.status]?d.status:'radicada',log,upd:d.upd||'',plan:d.plan||''}}
+function pqLegacy(){return(SH.pqrsf||[]).filter(x=>x.authorId===P.id)}
+function pqVisible(){if(!P)return[];const mine=pqIsAdm()?PQC.items:PQC.items.filter(x=>x.uid===P.id);return[...mine,...pqLegacy()]}
+async function fsRunQ(uid,q){const r=await fetch(`${fsBase()}:runQuery`,{method:'POST',headers:{Authorization:'Bearer '+await idTok(uid),'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:q})});
+ if(!r.ok)throw await fsErr(r);const j=await r.json().catch(()=>[]);
+ return(Array.isArray(j)?j:[]).filter(x=>x&&x.document).map(x=>{const o={_id:decodeURIComponent(x.document.name.split('/').pop())};for(const [k,v] of Object.entries(x.document.fields||{}))o[k]=fsDec(v);return o})}
+async function pqLoad(force){if(!P||!pqCloud()){PQC.st='off';return}
+ if(PQC.busy||(!force&&Date.now()-PQC.t<60000))return;if(!navigator.onLine){PQC.st='offline';return}
+ PQC.busy=true;const who=P.id;PQC.adm=pqIsAdm();
+ try{const q={from:[{collectionId:'pqrsf'}]};if(!pqIsAdm())q.where={fieldFilter:{field:{fieldPath:'uid'},op:'EQUAL',value:{stringValue:who}}};
+  const rows=await fsRunQ(who,q);if(!P||P.id!==who)return;
+  const items=rows.map(pqNorm).sort((a,b)=>(b.date+b.rad).localeCompare(a.date+a.rad));
+  const changed=JSON.stringify(items)!==JSON.stringify(PQC.items);
+  PQC.items=items;PQC.t=Date.now();PQC.st='ok';LS.set(pqKey(),{items,t:PQC.t});
+  if(changed){try{topBar()}catch(e){}if(UI.view==='pqrsf')render()}}
+ catch(e){PQC.st=e.message==='PERMISSION'?'perm':'err'}
+ finally{PQC.busy=false}}
+function pqCacheLoad(){const c=P&&LS.get(pqKey());PQC.items=c&&Array.isArray(c.items)?c.items:[];PQC.t=0;PQC.st='idle'}
+function pqRad(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';const r=crypto.getRandomValues(new Uint8Array(6));for(const b of r)s+=a[b%a.length];return`PQRSF-${today().slice(0,4)}-${s}`}
+async function pqSave(x){const doc={uid:x.uid,rad:x.rad,type:x.type,subject:x.subject,detail:x.detail,priority:x.priority,area:x.area,author:x.author,date:x.date,status:x.status,log:JSON.stringify(x.log),upd:today()};
+ if(x.plan)doc.plan=x.plan;await fsSetX(P.id,'pqrsf/'+x.id,doc)}
+const pqErr=e=>e&&e.message==='PERMISSION'?(pqPaid()?'Firebase no dejó guardar. Revisa que publicaste las reglas de la versión 3.3.':'Las PQRSF son solo para cuentas Pro o Familiar.'):(navigator.onLine?fbMsg(e):'Necesitas internet para enviar la PQRSF.');
+
+/* las otras partes de la app (alertas, contador del menú, panel de administración) leen SH.pqrsf:
+   mientras corren, ven solo lo que esta persona puede ver */
+let pqSwapOn=false;
+function pqSwap(fn){return function(){if(pqSwapOn||!P)return fn.apply(this,arguments);const o=SH.pqrsf,a=P.admin,had=Object.prototype.hasOwnProperty.call(P,'admin');pqSwapOn=true;
+ try{SH.pqrsf=pqVisible();if(pqIsAdm())P.admin=true;return fn.apply(this,arguments)}
+ finally{SH.pqrsf=o;if(had)P.admin=a;else delete P.admin;pqSwapOn=false}}}
+topBar=pqSwap(topBar);alerts=pqSwap(alerts);
+if(typeof ADM!=='undefined'&&ADM.resumen)ADM.resumen=pqSwap(ADM.resumen);
+
+VIEWS.pqrsf=()=>{const adm=pqIsAdm(),paid=pqPaid(),cloud=pqCloud();const f=UI.sub.pqf||'todas';
+ const all=pqVisible();const list=all.filter(x=>f==='todas'||x.status===f);const cnt=k=>all.filter(x=>x.type===k).length;
+ const row=x=>`<div class="row tap" ${x.cloud?'data-pqc':'data-pq'}="${x.id}" role="button" tabindex="0"><div class="ci" style="background:${PQ[x.type][1]};color:#fff;font-weight:800">${x.type}</div><div class="t"><b>${esc(x.subject)}</b><span>${esc(x.rad)}${adm&&x.author?' · '+esc(x.author):''} · ${x.date}${x.cloud?'':' · anterior'}</span></div><span class="pill ${PQST[x.status][1]}">${PQST[x.status][0]}</span></div>`;
+ const head=adm?`<div class="banner">${I('shield')}<div class="t"><b>Eres administradora</b><br>Aquí ves las PQRSF de todas las personas que usan la app. Cada persona solo ve las suyas.</div></div>`
+  :!cloud?`<div class="banner">${I('chat')}<div class="t"><b>Las PQRSF son para cuentas Pro y Familiar</b><br>Para enviar una necesitas entrar con tu cuenta en la nube y tener el plan Pro o Familiar.</div></div>`
+  :!paid?`<div class="banner" id="pqup">${I('star')}<div class="t"><b>Las PQRSF son para cuentas Pro y Familiar</b><br>Con un plan pago puedes enviar peticiones, quejas, reclamos, sugerencias y felicitaciones, y ver sus respuestas aquí.</div><button class="pb" id="pqplan" type="button">Ver planes</button></div>`
+  :`<div class="banner">${I('chat')}<div class="t"><b>Tus PQRSF</b><br>Solo tú y la administración ven lo que envías. Aquí te llegan las respuestas.</div></div>`;
+ const warn=PQC.st==='perm'?`<p class="lbl" style="color:var(--exp)">No se pudieron leer las PQRSF. Si eres la administradora, revisa que publicaste las reglas de la versión 3.3.</p>`:PQC.st==='err'||PQC.st==='offline'?`<p class="lbl">Sin conexión: muestro lo último que se cargó.</p>`:'';
+ return `${head}
+ <div class="grid g4" style="grid-template-columns:repeat(5,minmax(0,1fr))">${Object.entries(PQ).map(([k,[n,c]])=>`<div class="card" style="padding:12px 4px;text-align:center"><div style="font-size:22px;font-weight:800;color:${c}">${cnt(k)}</div><div class="lbl pqn">${n}s</div></div>`).join('')}</div>
+ <div class="sec">${adm?'Todas las solicitudes':'Mis solicitudes'} ${paid&&cloud?`<button class="btn sm pri" id="npq" type="button">${I('plus')} Nueva PQRSF</button>`:''}</div>
+ <div class="pick">${[['todas','Todas'],...Object.entries(PQST).map(([k,[l]])=>[k,l])].map(([k,l])=>`<button type="button" class="chip ${f===k?'on':''}" data-pqf="${k}">${l}</button>`).join('')}</div>
+ ${warn}<div class="card" style="margin-top:6px" id="pqlist">${list.length?list.map(row).join(''):emptyBox('chat',paid&&cloud?'Todavía no has enviado PQRSF. ¿Una idea para mejorar la app? Envía una sugerencia.':'No hay solicitudes para mostrar.')}</div>`};
+VIEWS.pqrsf.mount=()=>{$$('[data-pqf]').forEach(b=>b.onclick=()=>{UI.sub.pqf=b.dataset.pqf;render()});
+ $('#npq')&&($('#npq').onclick=()=>pqForm());$('#pqplan')&&($('#pqplan').onclick=()=>go('plan'));
+ $$('[data-pq]').forEach(b=>b.onclick=()=>pqView(SH.pqrsf.find(x=>x.id===b.dataset.pq)));
+ $$('[data-pqc]').forEach(b=>b.onclick=()=>pqViewC(PQC.items.find(x=>x.id===b.dataset.pqc)));
+ pqLoad(Date.now()-PQC.t>20000)};
+
+{const _pf=pqForm;pqForm=function(){
+ if(!pqCloud()||!pqPaid()){openSheet('PQRSF',`<p class="sub" style="margin:0 0 14px">Las PQRSF son para cuentas <b>Pro</b> y <b>Familiar</b>.${pqCloud()?'':' Además necesitas entrar con tu cuenta en la nube.'}</p><button class="pb" id="pqgo" type="button" style="width:100%;justify-content:center">${I('star')} Ver los planes</button>`,()=>{$('#pqgo').onclick=()=>{closeSheet();go('plan')}});return}
+ _pf.apply(this,arguments);const b=$('#pqok');if(!b)return;
+ b.onclick=async()=>{const subj=val('pqs').slice(0,120),det=val('pqd').slice(0,5000);if(!subj||!det)return toast('Escribe asunto y descripción');
+  const type=($('#pqt .on')||{}).dataset?.pt||'S';const i=planInfo();
+  const x={id:uid(),uid:P.id,authorId:P.id,cloud:true,rad:pqRad(),type,subject:subj,detail:det,priority:val('pqp'),area:val('pqa'),author:(P.name||'').slice(0,60),date:today(),status:'radicada',log:[{d:today(),by:P.name,t:'Radicada'}],plan:pqIsAdm()?'admin':(i.label||'')};
+  b.disabled=true;try{await pqSave(x);PQC.items=[x,...PQC.items.filter(y=>y.id!==x.id)];LS.set(pqKey(),{items:PQC.items,t:PQC.t});closeSheet();render();toast('Radicado '+x.rad);setTimeout(()=>pqViewC(x),300)}
+  catch(e){b.disabled=false;toast(pqErr(e))}}}}
+
+function pqViewC(x){if(!x)return;const due=bizDays(x.date,15);const adm=pqIsAdm(),mine=x.uid===P.id;const canWrite=adm||(mine&&pqPaid());
+ openSheet(esc(x.rad),`<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><span class="pill" style="background:${PQ[x.type][1]};color:#fff">${PQ[x.type][0]}</span><span class="pill ${PQST[x.status][1]}">${PQST[x.status][0]}</span><span class="pill p-mute">${esc(x.priority)}</span></div><h3 style="margin:0 0 6px">${esc(x.subject)}</h3><p style="white-space:pre-wrap;margin:0 0 10px">${esc(x.detail)}</p><p class="lbl">Por ${esc(x.author)} el ${x.date} · ${esc(x.area)}${adm&&x.plan?' · '+esc(x.plan):''} · término de referencia: ${due} (15 días hábiles)</p>
+ <div class="f"><span>Seguimiento</span>${x.log.map(l=>`<div class="row" style="padding:7px 0"><div class="t"><b style="font-size:14px">${esc(l.t)}</b><span>${esc(l.by)} · ${l.d}</span></div></div>`).join('')}</div>
+ ${canWrite?`<div class="f"><label for="pqr">${adm?'Responder o comentar':'Agregar comentario'}</label><textarea id="pqr" style="min-height:70px" maxlength="2000"></textarea></div>${adm?`<div class="f"><label for="pqst">Estado</label><select id="pqst">${Object.entries(PQST).map(([k,[l]])=>`<option value="${k}" ${x.status===k?'selected':''}>${l}</option>`).join('')}</select></div>`:''}<button class="btn pri full" id="pqsv" type="button">${I('check')} Guardar</button>`:mine?`<p class="lbl">Para agregar comentarios necesitas el plan Pro o Familiar.</p>`:''}
+ <div class="two" style="margin-top:10px"><button class="btn" id="pqwa" type="button">${I('share')} WhatsApp</button><button class="btn" id="pqml" type="button">${I('chat')} Correo</button></div>${adm||(mine&&x.status==='radicada')?`<button class="link" id="pqdel" type="button" style="margin-top:12px;color:var(--exp)">Eliminar</button>`:''}`,s=>{
+ $('#pqsv')&&($('#pqsv').onclick=async()=>{const t=val('pqr').slice(0,2000);const st=adm?$('#pqst').value:x.status;if(!t&&st===x.status)return closeSheet();
+  const y={...x,log:[...x.log]};if(st!==x.status){y.log.push({d:today(),by:P.name,t:'Estado: '+PQST[st][0]});y.status=st}
+  if(t){y.log.push({d:today(),by:P.name,t});if(adm&&y.status==='radicada')y.status='respondida'}
+  const b=$('#pqsv');b.disabled=true;try{await pqSave(y);Object.assign(x,y);LS.set(pqKey(),{items:PQC.items,t:PQC.t});closeSheet();render();toast('Actualizado')}catch(e){b.disabled=false;toast(pqErr(e))}});
+ $('#pqwa').onclick=()=>{const n=(SH.pqrsfContact.wa||'').replace(/\D/g,'');window.open(`https://wa.me/${n}?text=`+encodeURIComponent(pqText(x)),'_blank')};
+ $('#pqml').onclick=()=>{const m=SH.pqrsfContact.mail||'';location.href=`mailto:${m}?subject=${encodeURIComponent(x.rad+' '+x.subject)}&body=${encodeURIComponent(pqText(x))}`};
+ $('#pqdel')&&($('#pqdel').onclick=()=>confirmBox('¿Eliminar esta PQRSF?','Eliminar',async()=>{try{await fsDel(P.id,'pqrsf/'+x.id);PQC.items=PQC.items.filter(y=>y.id!==x.id);LS.set(pqKey(),{items:PQC.items,t:PQC.t});render();toast('Eliminada')}catch(e){toast(pqErr(e))}}))})}
+
+/* carga al entrar, cada 5 minutos y al volver a la app */
+{let pqLast=null;setInterval(()=>{try{if(!P){pqLast=null;return}
+ if(pqLast!==P.id){pqLast=P.id;pqCacheLoad();pqLoad(true);return}
+ if(pqCloud()&&!document.hidden&&(Date.now()-PQC.t>5*60000||(PQC.t&&PQC.adm!==pqIsAdm())))pqLoad(true)}catch(e){}},4000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&P)try{pqLoad(false)}catch(e){}});
+
+/* ================= 3.3: diseño más limpio =================
+   Inicio: se quedan las tarjetas de los bancos y el saldo, como estaban.
+   Debajo: Entró y Salió, 3 movimientos recientes, 2 pagos próximos y un consejo.
+   Estadísticas, Mayores gastos, Presupuesto y Metas salen de Inicio (siguen en sus pantallas
+   y se pueden volver a mostrar en Ajustes > Personalizar > Pantalla de inicio).
+   Arriba en Inicio y Presupuesto: campana y foto; el mes se cambia tocando "Diciembre 2026 ▾".
+   Trimestre y Año quedan en Movimientos y Análisis. */
+if(!IC.chd)IC.chd='<path d="M6 9l6 6 6-6"/>';
+if(!WIDGETS.find(w=>w[0]==='entrosalio'))WIDGETS.splice(1,0,['entrosalio','Entró y salió del mes']);
+const LIMPIO_W=['estadisticas','mayores','presupuesto','metas'];
+function limpioMigrar(){try{if(!D||!D.settings||D.settings.ui33)return;const u=uiS();const s=new Set(u.wh||[]);LIMPIO_W.forEach(w=>s.add(w));D.settings.ui=Object.assign({},u,{wh:[...s]});D.settings.ui33=1;save()}catch(e){}}
+const LIMPIO_MV=['inicio','presupuesto'];
+{const i=PERIOD_VIEWS.indexOf('inicio');if(i>=0)PERIOD_VIEWS.splice(i,1)}
+function limpioMesSheet(){const cur=thisYM();const ms=[];for(let i=-12;i<=1;i++)ms.push(addMonths(cur,i));ms.reverse();
+ openSheet('Elegir mes',`<div class="lmes">${ms.map(m=>`<button type="button" class="chip ${m===UI.month?'on':''}" data-lm="${m}">${esc(monthLabel(m).replace(' de ',' '))}${m===cur?' · este mes':''}</button>`).join('')}</div>`,s=>$$('[data-lm]',s).forEach(b=>b.onclick=()=>{UI.month=b.dataset.lm;UI.period='mes';closeSheet();haptic();render()}))}
+{const _tb=topBar;topBar=function(){const r=_tb.apply(this,arguments);try{const v=UI.view;document.body.classList.toggle('lim',LIMPIO_MV.includes(v));
+  if(LIMPIO_MV.includes(v)){const sm=$('#top .ttl small');if(sm){const lab=monthLabel(UI.month).replace(' de ',' ');sm.innerHTML=`<button type="button" class="lmon" id="lmon" aria-label="Cambiar de mes">${esc(lab[0].toUpperCase()+lab.slice(1))} ${I('chd')}</button>`;$('#lmon').onclick=limpioMesSheet}
+   const me=$('#tme');if(me&&P.cloud){me.classList.add('lsy');me.dataset.sy=SYNC.state}}}catch(e){}return r}}
+
+{const _in=VIEWS.inicio,_inm=VIEWS.inicio.mount;
+ VIEWS.inicio=()=>{limpioMigrar();let h=_in();try{const ym=UI.month,t=totals(ym),p=totals(addMonths(ym,-1));
+   const dif=p.inc?Math.round((t.inc/p.inc-1)*100):null;const pe=t.inc?Math.round(t.exp/t.inc*100):null;
+   const tiles=`<div class="lduo" data-w="entrosalio"><div class="card lkp"><span class="lbl"><i class="lic in">${I('down')}</i> Entró</span><b class="num m">${short(t.inc)}</b><span class="lbl">${dif==null?'este mes':`${dif>=0?'↑':'↓'} ${Math.abs(dif)} % vs mes pasado`}</span></div><div class="card lkp"><span class="lbl"><i class="lic out">${I('up')}</i> Salió</span><b class="num m">${short(t.exp)}</b><span class="lbl">${pe==null?'este mes':`${pe} % de lo que entró`}</span></div></div>`;
+   const k=h.indexOf('<div class="card" data-w="recientes"');if(k>0)h=h.slice(0,k)+tiles+h.slice(k)}catch(e){}
+  return h};
+ VIEWS.inicio.mount=()=>{_inm&&_inm();try{
+  /* ojo para ocultar montos dentro del saldo */
+  const lb=$('.balc .lbl');if(lb&&!$('#lpriv')){lb.insertAdjacentHTML('beforeend',` <button type="button" class="leye" id="lpriv" aria-label="${UI.priv?'Mostrar':'Ocultar'} montos">${I(UI.priv?'eyeoff':'eye')}</button>`);$('#lpriv').onclick=()=>{UI.priv=!UI.priv;render()}}
+  /* recientes: 3 y título corto */
+  const rc=$('[data-w="recientes"]');if(rc){const h3=$('h3',rc);if(h3)h3.textContent='Recientes';$$('.trow',rc).forEach((r,i)=>{if(i>2)r.remove()})}
+  /* pagos: solo los 2 próximos sin pagar */
+  const pg=$('[data-w="pagos"]');if(pg){const h3=$('h3',pg);if(h3)h3.textContent='Próximos pagos';const rows=$$('.sch',pg);if(rows.length){let n=0;rows.forEach(r=>{const c=$('input.ck',r);if((c&&c.checked)||n>=2)r.remove();else n++});
+    $$('.link',pg).forEach(l=>l.remove());const rb=$('.hdr .rb',pg);if(rb){rb.outerHTML='<button class="lnk" data-go="fijos" type="button">Ver todos</button>';$$('[data-go]',pg).forEach(b=>b.onclick=()=>go(b.dataset.go))}
+    if(!n){const e=document.createElement('p');e.className='lbl';e.style.margin='0';e.textContent='Ya pagaste todo lo de este mes.';pg.appendChild(e)}}}
+  /* consejo: uno solo, en una línea */
+  const cj=$('[data-w="consejos"]');if(cj){const tips=$$('.tip',cj);tips.forEach((x,i)=>{if(i)x.remove()});const h=$('.hdr',cj);if(h)h.remove();cj.classList.add('ltip');if(!tips.length)cj.remove()}
+  /* Ver todo como enlace */
+  $$('.view [data-w] .hdr .pb.o').forEach(b=>{b.className='lnk'});
+  /* si un grupo quedó vacío, se oculta */
+  $$('.duo,.bcol').forEach(d=>{if([...d.children].every(c=>c.style.display==='none'))d.style.display='none'});
+ }catch(e){console.error(e)}}}
+
+VIEWS.presupuesto=()=>{const ym=UI.month,cs=catSpent(ym),t=totals(ym);const cats=D.categories.filter(c=>c.type==='gasto'&&!c.hidden);const withB=cats.filter(c=>c.budget),noB=cats.filter(c=>!c.budget&&cs[c.id]);
+ const tb=withB.reduce((s,c)=>s+c.budget,0),ts=withB.reduce((s,c)=>s+(cs[c.id]||0),0);const left=tb-ts;
+ const [rn,rg,ra]=D.settings.rule;const grp={necesidad:0,gusto:0,ahorro:0};for(const id in cs)grp[cat(id).group||'gusto']+=cs[id];const savedReal=Math.max(0,t.inc-t.exp)+grp.ahorro;
+ const hormigas=cats.filter(c=>c.hormiga);const hTot=hormigas.reduce((s,c)=>s+(cs[c.id]||0),0);const hCount=mtx(ym).filter(x=>x.type==='gasto'&&cat(x.cat).hormiga).length;
+ const seasons=D.seasons.filter(s=>s.to>=ym+'-01'&&s.from<=ym+'-31');const dleft=ym===thisYM()?daysInMonth(ym)-new Date().getDate():0;
+ let rTxt='Sin ingresos',rSub='Registra tus ingresos del mes',rCol='var(--mute)';
+ if(t.inc){const over=[['Necesidades',grp.necesidad,rn],['Gustos',grp.gusto,rg]].map(([l,v,p])=>[l,Math.round(v/t.inc*100)-p]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);const sav=Math.round(savedReal/t.inc*100);
+  if(!over.length&&sav>=ra){rTxt='Vas bien';rSub=`Ahorras ${sav} % (meta ${ra} %)`;rCol='var(--inc)'}else if(over.length&&over[0][1]<=10){rTxt='Casi';rSub=`${over[0][0]} ${over[0][1]} % arriba`;rCol='var(--ora)'}else if(over.length){rTxt='Revisa';rSub=`${over[0][0]} ${over[0][1]} % arriba`;rCol='var(--exp)'}else{rTxt='Casi';rSub=`Ahorro ${sav} % de ${ra} %`;rCol='var(--ora)'}}
+ const brow=c=>{const s=cs[c.id]||0;const o=s>c.budget;return `<div class="lbr tap" data-bud="${c.id}" role="button" tabindex="0">${catIcon(c)}<div class="t"><div class="l1"><b>${esc(c.name)}</b><span class="num m">${money(s)}</span></div><div class="bar"><i style="width:${Math.min(100,pct(s,c.budget))}%;background:${lightCol(s,c.budget)}"></i></div><span class="l2 ${o?'neg':''}">${o?`Te pasaste por ${money(s-c.budget)}`:`Quedan ${money(c.budget-s)} de ${money(c.budget)}`}</span></div></div>`};
+ const lrow=(id,l,r)=>`<button type="button" class="lrow" id="${id}"><span>${l}</span><span class="lbl">${r}</span>${I('chr')}</button>`;
+ return `${scopeBar()}
+ <div class="card hero lhero"><div><div class="lbl">${left<0?'Te pasaste por':'Te quedan'}</div><div class="big num m">${money(Math.abs(left))}</div><div class="lbl">de ${money(tb)}${dleft?` · faltan ${dleft} día${dleft===1?'':'s'}`:''}</div></div><div class="bar"><i style="width:${Math.min(100,pct(ts,tb))}%"></i></div></div>
+ <div class="lduo"><button type="button" class="card lkp" id="lrule"><span class="lbl">Regla ${rn}/${rg}/${ra}</span><b>${rTxt}</b><span class="lbl" style="color:${rCol}">${rSub}</span></button><button type="button" class="card lkp" id="lhor"><span class="lbl">Gastos hormiga</span><b class="num m">${short(hTot)}</b><span class="lbl">${hCount} compra${hCount===1?'':'s'}</span></button></div>
+ <div class="card"><div class="hdr"><h3>Por categoría</h3><button class="rb" id="auto" type="button" aria-label="Sugerir presupuestos" title="Sugerir presupuestos">${I('spark')}</button></div>${withB.length?withB.sort((a,b)=>(cs[b.id]||0)/b.budget-(cs[a.id]||0)/a.budget).map(brow).join(''):emptyBox('pie','Ponle presupuesto a una categoría desde "Todas las categorías", o toca la estrella para que te sugiera.')}</div>
+ <div class="card lrows">${lrow('lnob','Sin presupuesto',noB.length?`${noB.length} categoría${noB.length===1?'':'s'} · ${money(noB.reduce((s,c)=>s+cs[c.id],0))}`:'Ninguna')}${lrow('lall','Todas las categorías',String(cats.length))}${lrow('lsea','Temporadas especiales',seasons.length?esc(seasons.map(s=>s.name).join(', ')):'Ninguna')}</div>`};
+VIEWS.presupuesto.mount=()=>{const ym=UI.month,cs=catSpent(ym),t=totals(ym);const cats=D.categories.filter(c=>c.type==='gasto'&&!c.hidden);
+ const bud=s=>$$('[data-bud]',s).forEach(b=>b.onclick=()=>{closeSheet();setTimeout(()=>budgetForm(b.dataset.bud),300)});
+ $$('.view [data-bud]').forEach(b=>b.onclick=()=>budgetForm(b.dataset.bud));
+ $('#auto').onclick=()=>{let n=0;for(const c of D.categories.filter(c=>c.type==='gasto'&&!c.budget)){let s=0,k=0;for(let i=1;i<=3;i++){const v=catSpent(addMonths(thisYM(),-i),false)[c.id];if(v){s+=v;k++}}if(k){c.budget=Math.ceil(s/k/10000)*10000;n++}}if(n)commit(`Sugerí ${n} presupuestos según tus últimos 3 meses`);else toast('Necesito al menos un mes de gastos para sugerir')};
+ $('#lnob').onclick=()=>{const noB=cats.filter(c=>!c.budget&&cs[c.id]);openSheet('Gastos sin presupuesto',noB.length?`<div>${noB.map(c=>`<div class="row tap" data-bud="${c.id}" role="button" tabindex="0">${catIcon(c)}<div class="t"><b>${esc(c.name)}</b><span>Toca para asignar presupuesto</span></div><span class="num m amt">${money(cs[c.id])}</span></div>`).join('')}</div>`:`<p class="sub" style="margin:0">Todo lo que gastaste este mes tiene presupuesto.</p>`,bud)};
+ $('#lall').onclick=()=>openSheet('Todas las categorías',`<div>${cats.map(c=>`<div class="row tap" data-bud="${c.id}" role="button" tabindex="0">${catIcon(c)}<div class="t"><b>${esc(c.name)}</b><span>${c.budget?'Presupuesto '+money(c.budget):'Sin presupuesto'}</span></div>${I('chr')}</div>`).join('')}</div><button class="btn pri full" id="lncat" type="button" style="margin-top:14px">${I('plus')} Nueva categoría</button>`,s=>{bud(s);$('#lncat').onclick=()=>{closeSheet();setTimeout(()=>catForm(null,'gasto'),300)}});
+ $('#lsea').onclick=()=>{const seasons=D.seasons.filter(s=>s.to>=ym+'-01'&&s.from<=ym+'-31');openSheet('Temporadas especiales',`${seasons.length?`<div>${seasons.map(s=>{const sp=D.tx.filter(x=>x.season===s.id&&x.type==='gasto').reduce((a,x)=>a+cost(x),0);return `<div class="row tap" data-sea="${s.id}" role="button">${I('cal')}<div class="t"><b>${esc(s.name)}</b><div class="bar" style="margin-top:7px"><i style="width:${Math.min(100,pct(sp,s.budget))}%;background:${lightCol(sp,s.budget)}"></i></div><span>${money(sp)} de ${money(s.budget)} · ${s.from} a ${s.to}</span></div></div>`}).join('')}</div>`:`<p class="sub" style="margin:0 0 6px">Diciembre, regreso a clases, cumpleaños o viajes: crea un presupuesto aparte y marca los gastos con esa temporada.</p>`}<button class="btn pri full" id="lnsea" type="button" style="margin-top:14px">${I('plus')} Nueva temporada</button>`,s=>{$$('[data-sea]',s).forEach(b=>b.onclick=()=>{closeSheet();setTimeout(()=>seasonForm(D.seasons.find(x=>x.id===b.dataset.sea)),300)});$('#lnsea').onclick=()=>{closeSheet();setTimeout(()=>seasonForm(),300)}})};
+ $('#lrule').onclick=()=>{const [rn,rg,ra]=D.settings.rule;const grp={necesidad:0,gusto:0,ahorro:0};for(const id in cs)grp[cat(id).group||'gusto']+=cs[id];const savedReal=Math.max(0,t.inc-t.exp)+grp.ahorro;
+  openSheet(`Regla ${rn}/${rg}/${ra}`,t.inc?`<p class="lbl" style="margin:0 0 12px">Sobre ${money(t.inc)} de ingresos este mes.</p>${[['Necesidades',grp.necesidad,rn,'var(--pri)'],['Gustos',grp.gusto,rg,'var(--warn)'],['Ahorro',savedReal,ra,'var(--inc)']].map(([l,v,p,c])=>{const goal=t.inc*p/100;return `<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px"><b>${l} <span class="muted" style="font-weight:500">${pct(v,t.inc)} % (meta ${p} %)</span></b><span class="num m">${short(v)} / ${short(goal)}</span></div><div class="bar"><i style="width:${Math.min(100,pct(v,goal))}%;background:${c}"></i></div></div>`}).join('')}`:emptyBox('wallet','Registra tus ingresos del mes para repartirlos en bolsillos'))};
+ $('#lhor').onclick=()=>{const hormigas=cats.filter(c=>c.hormiga);const hTot=hormigas.reduce((s,c)=>s+(cs[c.id]||0),0);const hCount=mtx(ym).filter(x=>x.type==='gasto'&&cat(x.cat).hormiga).length;
+  openSheet('Gastos hormiga',`<div class="big num m" style="font-size:34px">${money(hTot)}</div><p class="lbl">${hCount} compras pequeñas este mes · ${short(hTot*12)} al año a este ritmo</p><div style="margin-top:10px">${hormigas.map(c=>`<span class="pill p-mute" style="margin:0 6px 6px 0">${esc(c.name)}: ${short(cs[c.id]||0)}</span>`).join('')}</div><p class="lbl" style="margin-top:6px">Marca más categorías como hormiga desde su configuración.</p>`)}};
 }
 </script>
 <style id="fix-monto-3-1">
@@ -3752,4 +3913,56 @@ setTimeout(async()=>{let q;try{q=new URLSearchParams(location.search)}catch(e){q
 })();
 </script>
 
+<style id="limpio-3-3">
+/* 3.3: diseño más limpio (Inicio y Presupuesto). Mismos colores, más aire. */
+body.lim .top .per,body.lim #tsrch,body.lim #tsync,body.lim #tpriv{display:none!important}
+@media(min-width:900px){body.lim #tsrch2{display:inline-flex}}
+.lmon{display:inline-flex;align-items:center;gap:2px;font:inherit;font-size:13px;color:var(--mute);padding:2px 0;background:none;border:0;cursor:pointer}
+.lmon svg{width:15px;height:15px}
+.lmes{display:flex;flex-wrap:wrap;gap:8px}.lmes .chip{text-transform:capitalize}
+#tme.lsy{position:relative}
+#tme.lsy::after{content:"";position:absolute;right:0;bottom:2px;width:11px;height:11px;border-radius:50%;background:#22c55e;border:2px solid var(--bg)}
+#tme.lsy[data-sy="err"]::after,#tme.lsy[data-sy="perm"]::after,#tme.lsy[data-sy="auth"]::after,#tme.lsy[data-sy="key"]::after{background:var(--exp)}
+#tme.lsy[data-sy="sync"]::after{background:var(--ora)}
+#tme.lsy[data-sy="off"]::after,#tme.lsy[data-sy="idle"]::after{background:var(--mute)}
+.leye{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:none;border:0;color:var(--mute);vertical-align:middle;cursor:pointer;margin-left:2px}
+.leye svg{width:16px;height:16px}
+body[data-view="inicio"] .bento,body[data-view="inicio"] .bcol{gap:14px}
+.lduo{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.lkp{display:flex;flex-direction:column;gap:4px;text-align:left;padding:18px 18px 16px;min-width:0;font:inherit;color:inherit;cursor:pointer}
+.lkp b{font-family:var(--fn);font-weight:500;font-size:27px;letter-spacing:-.03em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lkp .lbl{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lic{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%}
+.lic svg{width:13px;height:13px}.lic.in{background:#10b9811f;color:var(--inc)}.lic.out{background:#ff7a331f;color:var(--ora)}
+.lnk{background:none;border:0;color:var(--blu);font-weight:500;font-size:14px;padding:6px 2px;cursor:pointer;min-height:auto}
+body[data-view="inicio"] [data-w] .hdr h3{margin:0}
+body[data-view="inicio"] [data-w] .hdr{margin-bottom:8px}
+body[data-view="inicio"] [data-w="recientes"] .trow .pill{display:none}
+.ltip{padding:14px 18px!important;background:var(--card2)}
+.ltip .tip{padding:0;border:0;color:var(--ink2);font-size:13.5px}
+/* presupuesto */
+.lhero{min-height:auto;margin-bottom:14px}
+.lhero .big{font-size:42px}
+.lhero .bar{height:10px}
+body[data-view="presupuesto"] .lduo{margin-bottom:14px}
+body[data-view="presupuesto"] .lduo .lkp b{font-size:24px}
+body[data-view="presupuesto"] .card .hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+body[data-view="presupuesto"] .card .hdr h3{margin:0}
+.lbr{display:flex;gap:12px;align-items:flex-start;padding:10px 0;cursor:pointer}
+.lbr .t{flex:1;min-width:0}
+.lbr .l1{display:flex;justify-content:space-between;gap:10px;font-size:14.5px;margin-bottom:7px}
+.lbr .l1 b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbr .bar{height:5px}
+.lbr .l2{display:block;font-size:12.5px;color:var(--mute);margin-top:5px}
+.lbr .l2.neg{color:var(--exp)}
+.lrows{margin-top:14px;padding:6px 20px}
+.lrow{display:flex;align-items:center;gap:10px;width:100%;padding:15px 0;border:0;border-bottom:1px solid var(--line);background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+.lrow:last-child{border-bottom:0}
+.lrow>span:first-child{flex:1;font-weight:500}
+.lrow .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+.lrow svg{width:18px;height:18px;color:var(--mute);flex:none}
+@media(min-width:900px){body[data-view="presupuesto"] .lduo{grid-template-columns:1fr 1fr}}
+body.lim #scope{max-width:300px!important}
+body.lim #scope button{min-height:34px;font-size:13px}
+</style>
 </body></html>
